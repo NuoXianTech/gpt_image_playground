@@ -18,7 +18,7 @@ let dialogs: HTMLDivElement
 
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
-  config = { modelDefaults: {}, models: [{ id: 'model', channelId: 'channel', name: 'GPT Image', modelId: 'gpt-image-2.6-sunburst', creditsPerImage: 5, enabled: true }], channels: [{ id: 'channel', name: '内置渠道', provider: 'openai', baseUrl: 'https://api.example.com/v1', settings: { timeout: 600, apiMode: 'images', codexCli: false, transparentBackgroundMethod: 'api' }, enabled: true, hasApiKey: true }] }
+  config = { models: [{ id: 'model', channelId: 'channel', name: 'GPT Image', modelId: 'gpt-image-2.6-sunburst', creditsPerImage: 5, enabled: true }], channels: [{ id: 'channel', name: '内置渠道', provider: 'openai', baseUrl: 'https://api.example.com/v1', settings: { timeout: 600, apiMode: 'images', codexCli: false, transparentBackgroundMethod: 'api' }, enabled: true, hasApiKey: true }] }
   vi.stubGlobal('fetch', vi.fn(async () => Response.json(config)))
   setLanguage('zh-CN')
   app = document.createElement('div')
@@ -45,34 +45,11 @@ function editInput(input: HTMLInputElement, value: string) {
   })
 }
 
-it('模型使用共享弹窗和按钮保存，快捷停用只提交状态', async () => {
-  vi.mocked(fetch).mockImplementation(async (_url, opts) => {
-    if (opts?.method === 'POST') {
-      const body = JSON.parse(opts.body as string)
-      config.models[0] = { ...config.models[0], ...body }
-      return Response.json(config.models[0])
-    }
-    return Response.json(config)
-  })
-  await act(async () => root.render(<GenerationManagement kind="models" session={session} refresh={0} onSessionChange={vi.fn()} />))
-  act(() => Array.from(app.querySelectorAll('button')).find((button) => button.textContent === '编辑')!.click())
-  expect(dialogs.querySelector('[role="dialog"]')).not.toBeNull()
-  expect(dialogs.querySelector('form')?.noValidate).toBe(true)
-  editInput(dialogs.querySelector('input')!, '新版模型')
-  editInput(dialogs.querySelector('input[type="number"]')!, '10')
-  act(() => (dialogs.querySelector('input[type="number"]') as HTMLInputElement).blur())
-  await act(async () => dialogs.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
-  expect(dialogs.children).toHaveLength(0)
-  expect(app.textContent).toContain('新版模型')
-  expect(fetch).toHaveBeenCalledWith('/api/admin/model-groups/gpt-image-2.6-sunburst', expect.objectContaining({ body: JSON.stringify({ name: '新版模型', modelId: 'gpt-image-2.6-sunburst', creditsPerImage: 10, channels: [{ id: 'model', creditsPerImage: null, enabled: true }] }), headers: expect.objectContaining({ 'X-CSRF-Token': 'csrf-token' }) }))
-  await act(async () => Array.from(app.querySelectorAll('button')).find((button) => button.textContent === '停用')!.click())
-  expect(app.textContent).toContain('已停用')
-  expect(fetch).toHaveBeenCalledWith('/api/admin/model-groups/gpt-image-2.6-sunburst', expect.objectContaining({ body: JSON.stringify({ enabled: false }) }))
-})
-
 it('渠道复用 API 配置控件，提供 New API 与 sub2api，保存连接参数和独立价格', async () => {
-  await act(async () => root.render(<GenerationManagement kind="channels" session={session} refresh={0} onSessionChange={vi.fn()} />))
+  await act(async () => root.render(<GenerationManagement session={session} refresh={0} onSessionChange={vi.fn()} />))
   expect(Array.from(app.querySelectorAll('th')).map((el) => el.textContent)).not.toContain('API Key')
+  expect(Array.from(app.querySelectorAll('th')).map((el) => el.textContent)).toContain('服务商类型')
+  expect(app.querySelector('tbody')?.textContent).toContain('OpenAI')
   expect(app.querySelector('tbody tr')?.children).toHaveLength(app.querySelector('thead tr')!.children.length)
   act(() => Array.from(app.querySelectorAll('button')).find((button) => button.textContent === '编辑')!.click())
   const key = dialogs.querySelector<HTMLInputElement>('input[type="password"]')!
@@ -98,11 +75,11 @@ it('渠道复用 API 配置控件，提供 New API 与 sub2api，保存连接参
 })
 
 it('新渠道缺少密钥时显示 Toast，保存失败时保持弹窗内容', async () => {
-  await act(async () => root.render(<GenerationManagement kind="channels" session={session} refresh={0} onSessionChange={vi.fn()} />))
-  act(() => Array.from(app.querySelectorAll('button')).find((button) => button.textContent === '新增渠道')!.click())
+  await act(async () => root.render(<GenerationManagement session={session} refresh={0} onSessionChange={vi.fn()} />))
+  act(() => Array.from(app.querySelectorAll('button')).find((button) => button.textContent === '新增配置')!.click())
   editInput(dialogs.querySelector('input')!, '新渠道')
   await act(async () => dialogs.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
-  expect(useStore.getState().toast?.message).toBe('启用渠道需要配置 API Key')
+  expect(useStore.getState().toast?.message).toBe('启用配置需要配置 API Key')
   expect(dialogs.querySelector('[role="alert"]')).toBeNull()
   expect(vi.mocked(fetch).mock.calls.some(([, opts]) => opts?.method === 'POST')).toBe(false)
   editInput(dialogs.querySelector('input[type="password"]')!, 'new-test-key')
@@ -115,10 +92,10 @@ it('新渠道缺少密钥时显示 Toast，保存失败时保持弹窗内容', a
   expect(dialogs.children).toHaveLength(0)
 })
 
-it('删除模型通过共享确认框执行，失败时保留列表', async () => {
-  await act(async () => root.render(<GenerationManagement kind="models" session={session} refresh={0} onSessionChange={vi.fn()} />))
+it('删除配置通过共享确认框执行，失败时保留列表', async () => {
+  await act(async () => root.render(<GenerationManagement session={session} refresh={0} onSessionChange={vi.fn()} />))
   act(() => Array.from(app.querySelectorAll('button')).find((button) => button.textContent === '删除')!.click())
-  expect(useStore.getState().confirmDialog?.message).toContain('GPT Image')
+  expect(useStore.getState().confirmDialog?.message).toContain('内置渠道')
   expect(vi.mocked(fetch).mock.calls.some(([, opts]) => opts?.method === 'POST')).toBe(false)
   vi.mocked(fetch).mockResolvedValueOnce(Response.json({ error: 'server_error' }, { status: 500 }))
   await act(async () => { await useStore.getState().confirmDialog!.action?.() })
@@ -129,7 +106,7 @@ it('删除模型通过共享确认框执行，失败时保留列表', async () =
 
 it('获取模型复用已有模型列表弹窗，使用保存的渠道密钥，选择后可配置价格', async () => {
   vi.mocked(fetch).mockImplementation(async (url) => Response.json(String(url).endsWith('fetch-models') ? ['gpt-image-2.6-sunburst', 'gpt-image-2.5'] : config))
-  await act(async () => root.render(<GenerationManagement kind="channels" session={session} refresh={0} onSessionChange={vi.fn()} />))
+  await act(async () => root.render(<GenerationManagement session={session} refresh={0} onSessionChange={vi.fn()} />))
   act(() => Array.from(app.querySelectorAll('button')).find((button) => button.textContent === '编辑')!.click())
   await act(async () => Array.from(dialogs.querySelectorAll('button')).find((button) => button.textContent === '获取模型列表')!.click())
   expect(dialogs.querySelectorAll('[role="dialog"]')).toHaveLength(2)
@@ -142,12 +119,12 @@ it('获取模型复用已有模型列表弹窗，使用保存的渠道密钥，�
   expect(dialogs.querySelectorAll('input[aria-label="每张图片积分"]')).toHaveLength(2)
 })
 
-it.each(['models', 'channels'] as const)('%s 模型列表失败使用界面错误文案', async (kind) => {
+it('模型列表失败使用界面错误文案', async () => {
   vi.mocked(fetch).mockImplementation(async (url) => String(url).endsWith('fetch-models') ? Response.json({ error: 'model_list_failed' }, { status: 502 }) : Response.json(config))
-  await act(async () => root.render(<GenerationManagement kind={kind} session={session} refresh={0} onSessionChange={vi.fn()} />))
+  await act(async () => root.render(<GenerationManagement session={session} refresh={0} onSessionChange={vi.fn()} />))
   act(() => Array.from(app.querySelectorAll('button')).find((button) => button.textContent === '编辑')!.click())
   await act(async () => Array.from(dialogs.querySelectorAll('button')).find((button) => button.textContent === '获取模型列表')!.click())
-  expect(useStore.getState().toast?.message).toContain('获取模型列表失败，请检查渠道地址、密钥和网络后重试')
+  expect(useStore.getState().toast?.message).toContain('获取模型列表失败，请检查配置地址、密钥和网络后重试')
   expect(dialogs.querySelector('[role="alert"]')).toBeNull()
   expect(dialogs.textContent).not.toContain('model_list_failed')
   vi.mocked(fetch).mockResolvedValueOnce(Response.json(['gpt-image-2.6-sunburst']))
@@ -158,8 +135,8 @@ it.each(['models', 'channels'] as const)('%s 模型列表失败使用界面错�
 
 it('新渠道未填写配置名称时也能打开模型列表，保存仍要求名称', async () => {
   vi.mocked(fetch).mockImplementation(async (url) => Response.json(String(url).endsWith('fetch-models') ? ['gpt-image-2.6-sunburst'] : config))
-  await act(async () => root.render(<GenerationManagement kind="channels" session={session} refresh={0} onSessionChange={vi.fn()} />))
-  act(() => Array.from(app.querySelectorAll('button')).find((button) => button.textContent === '新增渠道')!.click())
+  await act(async () => root.render(<GenerationManagement session={session} refresh={0} onSessionChange={vi.fn()} />))
+  act(() => Array.from(app.querySelectorAll('button')).find((button) => button.textContent === '新增配置')!.click())
   expect(dialogs.querySelector<HTMLInputElement>('input')?.value).toBe('')
   editInput(dialogs.querySelector('input[type="password"]')!, 'draft-key')
   await act(async () => Array.from(dialogs.querySelectorAll('button')).find((button) => button.textContent === '获取模型列表')!.click())
@@ -173,9 +150,9 @@ it('新渠道未填写配置名称时也能打开模型列表，保存仍要求�
 })
 
 it('连接与记录不存在错误使用 Toast，保留列表内容', async () => {
-  await act(async () => root.render(<GenerationManagement kind="models" session={session} refresh={0} onSessionChange={vi.fn()} />))
+  await act(async () => root.render(<GenerationManagement session={session} refresh={0} onSessionChange={vi.fn()} />))
   vi.mocked(fetch).mockRejectedValueOnce(new TypeError('Failed to fetch'))
-  await act(async () => root.render(<GenerationManagement kind="models" session={session} refresh={1} onSessionChange={vi.fn()} />))
+  await act(async () => root.render(<GenerationManagement session={session} refresh={1} onSessionChange={vi.fn()} />))
   expect(useStore.getState().toast?.type).toBe('error')
   expect(app.querySelector('[role="alert"]')).toBeNull()
   expect(app.textContent).toContain('GPT Image')
@@ -186,64 +163,40 @@ it('连接与记录不存在错误使用 Toast，保留列表内容', async () =
   expect(app.textContent).toContain('GPT Image')
 })
 
-it('相同模型 ID 合并展示，保留各渠道价格与状态，同名不同 ID 仍分别显示', async () => {
-  config.channels.push({ ...config.channels[0], id: 'second', name: '第二渠道' })
-  config.models.push({ ...config.models[0], id: 'second-model', channelId: 'second', creditsPerImage: 12, enabled: false }, { ...config.models[0], id: 'other', modelId: 'gpt-image-2.5' })
-  await act(async () => root.render(<GenerationManagement kind="models" session={session} refresh={0} onSessionChange={vi.fn()} />))
-  const rows = app.querySelectorAll('tbody tr')
-  expect(rows).toHaveLength(2)
-  expect(rows[0].textContent).toContain('内置渠道 (5)')
-  expect(rows[0].textContent).toContain('第二渠道 (12)')
-  expect(rows[0].textContent).toContain('部分启用')
-  expect(rows[1].textContent).toContain('gpt-image-2.5')
-  expect(rows[0].querySelectorAll('button')).toHaveLength(3)
-})
-
-it('统一积分与多个渠道的单独积分一起提交，失败时保留编辑内容，可一键恢复统一积分', async () => {
-  config.channels.push({ ...config.channels[0], id: 'second', name: '第二渠道' }, { ...config.channels[0], id: 'third', name: '第三渠道' })
-  config.models.push({ ...config.models[0], id: 'second-model', channelId: 'second', creditsPerImage: 12 }, { ...config.models[0], id: 'third-model', channelId: 'third' })
-  config.modelDefaults = { 'gpt-image-2.6-sunburst': { name: 'GPT Image', creditsPerImage: 5, channelCredits: { second: 12 } } }
-  await act(async () => root.render(<GenerationManagement kind="models" session={session} refresh={0} onSessionChange={vi.fn()} />))
-  act(() => Array.from(app.querySelectorAll('button')).find((button) => button.textContent === '编辑')!.click())
-  const uniform = dialogs.querySelector<HTMLInputElement>('input[aria-label="统一积分"]')!
-  editInput(uniform, '10')
-  act(() => uniform.blur())
-  expect(dialogs.querySelector<HTMLInputElement>('input[aria-label="第二渠道 每张图片积分"]')?.value).toBe('12')
-  act(() => dialogs.querySelector<HTMLButtonElement>('[role="switch"][aria-label="第三渠道 单独积分"]')!.click())
-  const third = dialogs.querySelector<HTMLInputElement>('input[aria-label="第三渠道 每张图片积分"]')!
-  editInput(third, '20')
-  act(() => third.blur())
-  vi.mocked(fetch).mockResolvedValueOnce(Response.json({ error: 'model_group_changed' }, { status: 409 }))
-  await act(async () => dialogs.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
-  const body = JSON.parse(vi.mocked(fetch).mock.calls.find(([, opts]) => opts?.method === 'POST')![1]!.body as string)
-  expect(body).toMatchObject({ creditsPerImage: 10, channels: [{ id: 'model', creditsPerImage: null }, { id: 'second-model', creditsPerImage: 12 }, { id: 'third-model', creditsPerImage: 20 }] })
-  expect(uniform.value).toBe('10')
-  expect(third.value).toBe('20')
-  expect(useStore.getState().toast?.message).toContain('模型的渠道配置已变化')
-  expect(dialogs.querySelector('[role="alert"]')).toBeNull()
-  act(() => Array.from(dialogs.querySelectorAll('button')).find((button) => button.textContent === '全部使用统一积分')!.click())
-  expect(dialogs.querySelector('input[aria-label="第二渠道 每张图片积分"]')).toBeNull()
-  expect(dialogs.querySelector('input[aria-label="第三渠道 每张图片积分"]')).toBeNull()
-  vi.mocked(fetch).mockResolvedValueOnce(Response.json({ ok: true }))
-  await act(async () => dialogs.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
-  const saved = JSON.parse(vi.mocked(fetch).mock.calls.filter(([, opts]) => opts?.method === 'POST')[1][1]!.body as string)
-  expect(saved.channels.every((row: { creditsPerImage: number | null }) => row.creditsPerImage === null)).toBe(true)
-  expect(dialogs.children).toHaveLength(0)
-})
-
-it('新增渠道中的已有模型默认使用统一名称与积分', async () => {
-  config.modelDefaults = { 'gpt-image-2.6-sunburst': { name: '统一模型', creditsPerImage: 8, channelCredits: {} } }
+it('新增配置中的模型使用独立名称与积分', async () => {
   vi.mocked(fetch).mockImplementation(async (url) => Response.json(String(url).endsWith('fetch-models') ? ['gpt-image-2.6-sunburst'] : config))
-  await act(async () => root.render(<GenerationManagement kind="channels" session={session} refresh={0} onSessionChange={vi.fn()} />))
-  act(() => Array.from(app.querySelectorAll('button')).find((button) => button.textContent === '新增渠道')!.click())
+  await act(async () => root.render(<GenerationManagement session={session} refresh={0} onSessionChange={vi.fn()} />))
+  act(() => Array.from(app.querySelectorAll('button')).find((button) => button.textContent === '新增配置')!.click())
   editInput(dialogs.querySelector('input')!, '新渠道')
   editInput(dialogs.querySelector('input[type="password"]')!, 'draft-key')
   await act(async () => Array.from(dialogs.querySelectorAll('button')).find((button) => button.textContent === '获取模型列表')!.click())
   const list = dialogs.querySelector('[aria-label="获取模型列表"]')!
   act(() => list.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click())
   act(() => Array.from(list.querySelectorAll('button')).find((button) => button.textContent === '保存')!.click())
-  expect(dialogs.querySelector<HTMLInputElement>('input[aria-label="每张图片积分"]')?.value).toBe('8')
+  expect(dialogs.querySelector<HTMLInputElement>('input[aria-label="每张图片积分"]')?.value).toBe('1')
   await act(async () => dialogs.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
   const saved = JSON.parse(vi.mocked(fetch).mock.calls.find(([url]) => url === '/api/admin/channels')![1]!.body as string)
-  expect(saved.models).toEqual([{ modelId: 'gpt-image-2.6-sunburst', name: '统一模型', creditsPerImage: 8, enabled: true }])
+  expect(saved.models).toEqual([{ modelId: 'gpt-image-2.6-sunburst', name: 'gpt-image-2.6-sunburst', creditsPerImage: 1, enabled: true }])
+})
+
+it('隐藏服务商开关复用 Switch，管理员列表始终显示类型，快捷启停只提交状态', async () => {
+  vi.mocked(fetch).mockImplementation(async (_url, opts) => {
+    if (opts?.method === 'POST') {
+      config.channels[0] = { ...config.channels[0], ...JSON.parse(opts.body as string) }
+      return Response.json(config.channels[0])
+    }
+    return Response.json(config)
+  })
+  await act(async () => root.render(<GenerationManagement session={session} refresh={0} onSessionChange={vi.fn()} />))
+  expect(app.querySelector('tbody')?.textContent).toContain('OpenAI')
+  act(() => Array.from(app.querySelectorAll('button')).find((button) => button.textContent === '编辑')!.click())
+  const toggle = dialogs.querySelector<HTMLButtonElement>('[role="switch"][aria-label="隐藏服务商"]')!
+  expect(toggle.getAttribute('aria-checked')).toBe('true')
+  act(() => toggle.click())
+  await act(async () => dialogs.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+  expect(JSON.parse(vi.mocked(fetch).mock.calls.find(([, opts]) => opts?.method === 'POST')![1]!.body as string).settings.hideProvider).toBe(false)
+  expect(app.querySelector('tbody')?.textContent).toContain('OpenAI')
+  await act(async () => Array.from(app.querySelectorAll('button')).find((button) => button.textContent === '停用')!.click())
+  expect(fetch).toHaveBeenCalledWith('/api/admin/channels/channel', expect.objectContaining({ body: JSON.stringify({ enabled: false }) }))
+  expect(app.textContent).toContain('已停用')
 })

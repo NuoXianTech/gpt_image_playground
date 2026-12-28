@@ -128,7 +128,7 @@ async function callGoogleImageApiSingle(
     ...(isSvg ? { task: 'SVG_LAYERING' } : {}),
   }
   const url = buildGeminiEndpointUrl(profile, streaming)
-  const { controller, dispose } = createTimedImageRequest(profile.timeout, opts.signal)
+  const { controller, dispose } = createTimedImageRequest(profile.timeout, opts.signal, opts.managedRequest)
   try {
     const response = await apiFetch(url, {
       method: 'POST',

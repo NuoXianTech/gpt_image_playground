@@ -13,6 +13,7 @@ import {
   maybeAppendStreamingHint, maybeAppendTransparentBackgroundHint, normalizeBase64Image,
   PROMPT_REWRITE_GUARD_PREFIX, type CallApiOptions, type CallApiResult,
 } from './imagePipeline'
+import { sleep } from '../lib/sleep'
 import { isRecord } from '../lib/isRecord'
 import { t } from '../i18n'
 import { apiFetch } from '../lib/platform'
@@ -60,24 +61,6 @@ export function createBearerHeaders(profile: ApiProfile): Record<string, string>
   return {
     Authorization: `Bearer ${profile.apiKey}`,
   }
-}
-
-function sleep(ms: number, signal: AbortSignal): Promise<void> {
-  return new Promise((resolve, reject) => {
-    if (signal.aborted) {
-      reject(signal.reason)
-      return
-    }
-    const abort = () => {
-      clearTimeout(timer)
-      reject(signal.reason)
-    }
-    const timer = setTimeout(() => {
-      signal.removeEventListener('abort', abort)
-      resolve()
-    }, ms)
-    signal.addEventListener('abort', abort, { once: true })
-  })
 }
 
 function getTaskState(payload: unknown, poll: CustomProviderPollMapping): 'success' | 'failure' | 'pending' {
@@ -367,7 +350,7 @@ export async function callCustomHttpImageApi(
 ): Promise<CallApiResult> {
   const context = createCustomProviderContext(opts, profile, output)
   const mime = getImageResponseMime(profile, opts.params)
-  const { controller, timer: timeoutId, dispose } = createTimedImageRequest(profile.timeout, opts.signal)
+  const { controller, timer: timeoutId, dispose } = createTimedImageRequest(profile.timeout, opts.signal, opts.managedRequest)
 
   try {
     const proxyConfig = readClientDevProxyConfig()

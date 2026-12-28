@@ -27,6 +27,7 @@ import {
 import { taskExecutions, taskRequestControllers, getTaskQueueCallbacks, stopTaskRequest, pauseTaskForRecovery } from './asyncRecovery'
 import { t, translateMessage } from '../lib/i18n'
 import { getApiProfileDisplayName } from '../lib/profileDisplay'
+import { resolveServerSettings, useManagedGeneration } from '../lib/managedGeneration'
 
 const syncTaskWatchdogTimers = new Map<string, ReturnType<typeof setTimeout>>()
 
@@ -103,7 +104,7 @@ export async function submitTask(options: { allowFullMask?: boolean; useCurrentA
   const state = useStore.getState()
   const { showToast, setConfirmDialog } = state
   const input = options.input
-  const settings = input?.settings ?? state.settings
+  const settings = resolveServerSettings(input?.settings ?? state.settings)
   const prompt = input ? input.prompts[0] ?? '' : state.prompt
   const inputImages = input?.inputImages ?? state.inputImages
   const maskDraft = input ? null : state.maskDraft
@@ -358,7 +359,7 @@ async function executeTask(taskId: string, activeProfile: ApiProfile, requestSet
   const requestController = new AbortController()
   taskRequestControllers.set(taskId, requestController)
   const taskProvider = activeProfile.provider
-  if (!prepared.output.request?.submit.taskIdPath && !prepared.output.concurrent) {
+  if (!activeProfile.serverChannelId && !prepared.output.request?.submit.taskIdPath && !prepared.output.concurrent) {
     scheduleSyncTaskWatchdog(taskId, activeProfile.timeout, activeProfile)
   }
 
@@ -400,7 +401,7 @@ async function executeTask(taskId: string, activeProfile: ApiProfile, requestSet
         if (taskExecutions.get(taskId) !== execution) return
         updateTaskInStore(taskId, { promptHints })
       },
-      ...getTaskQueueCallbacks(taskId, requestController),
+      ...getTaskQueueCallbacks(taskId, requestController, activeProfile),
       onPartialImage: (partial) => {
         if (taskExecutions.get(taskId) !== execution) return
         useStore.getState().setTaskStreamPreview(taskId, partial.image, partial.requestIndex)
@@ -479,6 +480,7 @@ async function executeTask(taskId: string, activeProfile: ApiProfile, requestSet
     if (!activeBatch?.taskIds.has(taskId) && !isTaskHiddenByPrivacyMode(task)) useStore.getState().setDetailTaskId(taskId)
     showTaskFailureNotification(task)
   } finally {
+    if (activeProfile.serverChannelId) useManagedGeneration.setState((s) => ({ revision: s.revision + 1 }))
     if (taskRequestControllers.get(taskId) === requestController) taskRequestControllers.delete(taskId)
     if (taskExecutions.get(taskId) === execution) taskExecutions.delete(taskId)
     // 释放输入图片的内存缓存（已持久化到 IndexedDB，后续按需从 DB 加载）
@@ -491,7 +493,8 @@ async function executeTask(taskId: string, activeProfile: ApiProfile, requestSet
 /** 按重试方式新建任务或覆盖原任务；Agent 对话中的任务始终新建 */
 export async function retryTask(task: TaskRecord) {
   const state = useStore.getState()
-  const { settings, tasks } = state
+  const tasks = state.tasks
+  const settings = resolveServerSettings(state.settings)
   const source = tasks.find((item) => item.id === task.id)
   if (!source || isTaskActive(source)) return
   const activeProfile = getActiveApiProfile(settings)
@@ -558,7 +561,9 @@ export async function reuseConfig(task: TaskRecord) {
   const inputImages = orderImagesWithMaskFirst(imgs, maskDraft?.targetImageId)
   const prompt = remapImageMentionsForOrder(task.prompt, task.inputImageIds.map((id) => ({ id, dataUrl: '' })), inputImages)
 
-  const { settings, showToast, setConfirmDialog } = useStore.getState()
+  const state = useStore.getState()
+  const settings = resolveServerSettings(state.settings)
+  const { showToast, setConfirmDialog } = state
   const normalizedSettings = normalizeSettings(settings)
   const currentProfile = getActiveApiProfile(settings)
   const taskProfile = normalizedSettings.reuseTaskApiProfileTemporarily ? getTaskApiProfile(normalizedSettings, task) : null
@@ -569,11 +574,9 @@ export async function reuseConfig(task: TaskRecord) {
   // 复用当前配置时，任务所用模型仍在模型列表中则同步切换首页选中的模型；临时复用其他配置时模型只随复用状态生效
   const currentProfileRecord = normalizedSettings.profiles.find((item) => item.id === currentProfile.id)
   if (!temporaryProfile && task.apiModel && currentProfileRecord && currentProfileRecord.selectedModel !== task.apiModel && splitModelList(currentProfileRecord.model).includes(task.apiModel)) {
-    useStore.getState().setSettings({
-      profiles: normalizedSettings.profiles.map((item) => item.id === currentProfile.id ? { ...item, selectedModel: task.apiModel } : item),
-    })
+    useStore.getState().setSettings({ profiles: state.settings.profiles.map((item) => item.id === currentProfile.id ? { ...item, selectedModel: task.apiModel } : item) })
   }
-  const reuseSettings = normalizeSettings(useStore.getState().settings)
+  const reuseSettings = normalizeSettings(resolveServerSettings(useStore.getState().settings))
   const paramsSettings = temporaryProfile ? createSettingsForApiProfile(reuseSettings, temporaryProfile) : reuseSettings
 
   // 同时恢复参数和输入，让编辑任务始终按已恢复的参考图及遮罩计算。

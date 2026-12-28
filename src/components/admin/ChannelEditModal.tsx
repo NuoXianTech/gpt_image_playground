@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
-import type { AccountSession, ApiProfile, GenerationConfig, ManagedChannel, ManagedModel } from '../../types'
+import type { AccountSession, ApiProfile, ManagedChannel, ManagedModel } from '../../types'
 import { AdminApiError, adminErrorMessage, adminRequest } from '../../lib/adminApi'
 import { channelRequestBody, createChannelProfile } from '../../lib/channelConfig'
 import { t } from '../../lib/i18n'
@@ -16,7 +16,7 @@ import ApiSettingsTab from '../settings/ApiSettingsTab'
 import ModelListModal from '../settings/ModelListModal'
 import { SettingRow, SETTING_CARD_CLASS, SETTING_INPUT_CLASS, SETTING_NUMBER_SM_CLASS } from '../settings/settingFields'
 
-export default function ChannelEditModal({ item, models, modelDefaults, session, onClose, onSaved, onSessionChange }: { item: ManagedChannel | null; models: ManagedModel[]; modelDefaults: GenerationConfig['modelDefaults']; session: AccountSession; onClose: () => void; onSaved: () => void; onSessionChange: (session: AccountSession | null) => void }) {
+export default function ChannelEditModal({ item, models, session, onClose, onSaved, onSessionChange }: { item: ManagedChannel | null; models: ManagedModel[]; session: AccountSession; onClose: () => void; onSaved: () => void; onSessionChange: (session: AccountSession | null) => void }) {
   const settings = useStore((s) => s.settings)
   const [draft, setDraft] = useState(() => {
     const profile = createChannelProfile(item, models)
@@ -55,7 +55,7 @@ export default function ChannelEditModal({ item, models, modelDefaults, session,
     try {
       await adminRequest(`admin/channels${item ? `/${encodeURIComponent(item.id)}` : ''}`, { body: {
         ...channelRequestBody(profile, enabled), clearApiKey,
-        models: selectedModels.map((modelId) => prices.find((model) => model.modelId === modelId) ?? { modelId, name: modelDefaults[modelId]?.name ?? modelId, creditsPerImage: modelDefaults[modelId]?.creditsPerImage ?? 1, enabled: true }),
+        models: selectedModels.map((modelId) => prices.find((model) => model.modelId === modelId) ?? { modelId, name: modelId, creditsPerImage: 1, enabled: true }),
       }, csrfToken: session.csrfToken ?? undefined })
       onSaved()
     } catch (err) {
@@ -75,7 +75,7 @@ export default function ChannelEditModal({ item, models, modelDefaults, session,
           <p className="text-sm font-medium">{t('admin.channel.modelPricing')}</p>
           <p className="text-xs text-fg-muted">{t('admin.channel.modelPricingHint')}</p>
           {selectedModels.map((modelId) => {
-            const price = prices.find((model) => model.modelId === modelId) ?? { modelId, name: modelDefaults[modelId]?.name ?? modelId, creditsPerImage: modelDefaults[modelId]?.creditsPerImage ?? 1, enabled: true }
+            const price = prices.find((model) => model.modelId === modelId) ?? { modelId, name: modelId, creditsPerImage: 1, enabled: true }
             const updatePrice = (patch: Partial<typeof price>) => setPrices((items) => [...items.filter((model) => model.modelId !== modelId), { ...price, ...patch }])
             return <div key={modelId} className={`${SETTING_CARD_CLASS} space-y-3`}>
               <p className="break-all font-mono text-xs text-fg-muted">{modelId}</p>
@@ -85,6 +85,7 @@ export default function ChannelEditModal({ item, models, modelDefaults, session,
             </div>
           })}
         </div>
+        <SettingRow label={t('admin.channel.hideProvider')} description={t('admin.channel.hideProviderHint')} control={<Switch checked={profile.hideProvider !== false} onChange={(hideProvider) => updateProfile({ hideProvider })} label={t('admin.channel.hideProvider')} disabled={busy} />} />
         <SettingRow label={t('admin.announcement.enabled')} control={<Switch checked={enabled} onChange={setEnabled} label={t('admin.announcement.enabled')} disabled={busy} />} />
         <div className="flex justify-end gap-3 border-t border-line pt-5"><Button onClick={onClose}>{t('common.cancel')}</Button><Button type="submit" variant="primary">{t(busy ? 'admin.saving' : 'admin.save')}</Button></div>
       </fieldset>

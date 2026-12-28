@@ -11,6 +11,7 @@ import { readAnnouncements, registerAnnouncementRoutes } from './announcements.t
 import { registerGenerationRoutes } from './generation.ts'
 import { consumeEmailCode, markEmailVerified, registerEmailRoutes } from './mail.ts'
 import { registerCreditRoutes } from './credits.ts'
+import { registerManagedGenerationRoutes } from './managedGenerationRoutes.ts'
 
 const COOKIE_NAME = 'gip_session'
 const SESSION_AGE = 7 * 24 * 60 * 60 * 1000
@@ -56,6 +57,7 @@ export function createApp(opts: { db: DatabaseSync; origin: string; trustedProxi
   })
   app.use('/api/admin/announcements', express.json({ limit: '512kb', strict: true }))
   app.use('/api/admin/channels', express.json({ limit: '256kb', strict: true }))
+  app.use('/api/generation', express.json({ limit: '128mb', strict: true }))
   app.use('/api', express.json({ limit: '32kb', strict: true }))
 
   const requireAuth: RequestHandler = (req, res, next) => {
@@ -222,6 +224,7 @@ export function createApp(opts: { db: DatabaseSync; origin: string; trustedProxi
     res.clearCookie(COOKIE_NAME, cookieOptions).json({ ok: true })
   })
 
+  registerManagedGenerationRoutes(app, { db, requireAuth, requireAdmin, requireCsrf, secretKey })
   app.use('/api/admin', requireAuth, requireAdmin)
   registerEmailRoutes(app, { db, secretKey, requireAuth, requireCsrf })
   registerAdminRoutes(app, { db, requireCsrf, secretKey })

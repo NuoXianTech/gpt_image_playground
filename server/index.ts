@@ -19,7 +19,7 @@ async function main() {
     appType: 'custom',
   }) : null
 
-  app.get('/admin/', (_req, res) => res.redirect(308, '/admin'))
+  app.get(/^\/admin\/$/, (_req, res) => res.redirect(308, '/admin'))
   app.get(['/account', '/account/'], (_req, res) => res.set('Cache-Control', 'no-store').redirect(302, '/?account=1'))
   app.use('/admin', (_req, res, next) => {
     res.set({ 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' })
@@ -46,14 +46,16 @@ async function main() {
   })
   app.get('/en', (_req, res) => res.redirect(308, '/en/'))
   app.use((_req, res) => res.status(404).send('Not found'))
-  server.on('error', (err) => {
+  server.on('error', async (err) => {
     console.error('服务器启动失败', err)
+    await app.locals.stopGenerationWorker()
     db.close()
     void vite?.close()
     process.exitCode = 1
   })
   const stop = () => {
-    server.close(() => {
+    server.close(async () => {
+      await app.locals.stopGenerationWorker()
       db.close()
       void vite?.close()
     })

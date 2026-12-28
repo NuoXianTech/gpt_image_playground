@@ -304,7 +304,7 @@ async function callImagesApiSingle(opts: CallApiOptions, profile: ApiProfile, ou
   const useApiProxy = shouldUseApiProxy(profile.apiProxy, proxyConfig)
   const requestHeaders = { Authorization: `Bearer ${profile.apiKey}` }
 
-  const { controller, timer: timeoutId, dispose } = createTimedImageRequest(profile.timeout, opts.signal)
+  const { controller, timer: timeoutId, dispose } = createTimedImageRequest(profile.timeout, opts.signal, opts.managedRequest)
 
   try {
     let response: Response
@@ -441,7 +441,7 @@ export async function executeResponsesImageSingle(
   const proxyConfig = readClientDevProxyConfig()
   const useApiProxy = shouldUseApiProxy(requestProfile.apiProxy, proxyConfig)
   const requestHeaders = { Authorization: `Bearer ${requestProfile.apiKey}` }
-  const { controller, timer: timeoutId, dispose } = createTimedImageRequest(requestProfile.timeout, opts.signal)
+  const { controller, timer: timeoutId, dispose } = createTimedImageRequest(requestProfile.timeout, opts.signal, opts.managedRequest)
 
   try {
     if (opts.maskDataUrl) {

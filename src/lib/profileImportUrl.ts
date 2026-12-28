@@ -32,6 +32,7 @@ export function createProfileImportUrl(
       ...(customProvider ? { customProviders: [customProvider] } : {}),
       profiles: [{
         ...profile,
+        providerDrafts: profile.providerDrafts && Object.fromEntries(Object.entries(profile.providerDrafts).map(([id, draft]) => [id, { ...draft, apiKey: undefined }])),
         id: undefined,
         isDefault: undefined,
         name: explicitName || undefined,

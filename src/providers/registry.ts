@@ -2,7 +2,7 @@ import type { ApiProfile, ApiProvider, AppSettings, BuiltInApiProvider, CustomPr
 import { shouldUseApiProxy } from '../lib/devProxy'
 import { localizeApiProviderLabel, t } from '../lib/i18n'
 import { supportsNativeTransparentBackground } from '../domain/image/modelCatalog'
-import { getActiveApiProfile, normalizeSettings } from '../store/settingsSchema'
+import { createSettingsForApiProfile, getActiveApiProfile, normalizeSettings } from '../store/settingsSchema'
 import { callModelCompatImageApi, fetchOpenAICompatModels, fetchXaiModels } from './compatAdapters'
 import { OPENAI_IMAGE_TASK_PROVIDER, SUB2API_PROVIDER } from './customProviderSchema'
 import { callGoogleImageApi, fetchGoogleModels } from './google'
@@ -133,8 +133,12 @@ export function getProviderAdapter(settings: Pick<AppSettings, 'customProviders'
 }
 
 export async function callImageApi(opts: CallApiOptions): Promise<CallApiResult> {
-  const settings = normalizeSettings(opts.settings)
-  const profile = getActiveApiProfile(opts.settings, settings)
+  const normalized = normalizeSettings(opts.settings)
+  const active = getActiveApiProfile(opts.settings, normalized)
+  const resolved = active.serverChannelId
+    ? createSettingsForApiProfile(normalized, (await import('../lib/managedGeneration')).resolveServerProfile(active, opts.managedRequest?.recoverOnly)) : opts.settings
+  const settings = resolved === opts.settings ? normalized : normalizeSettings(resolved)
+  const profile = getActiveApiProfile(resolved, settings)
   const adapter = getProviderAdapter(settings, profile.provider)
   const prepared = prepareImageApiRequest(settings, profile, opts.params, opts.inputImageDataUrls.length, opts)
   const request = await prepareImagePipelineRequest(opts, settings, profile, prepared)
@@ -142,6 +146,13 @@ export async function callImageApi(opts: CallApiOptions): Promise<CallApiResult>
 }
 
 export async function fetchProviderModels(profile: ApiProfile, signal: AbortSignal, customProvider?: CustomProviderDefinition | null): Promise<string[]> {
+  if (profile.serverChannelId) {
+    const managed = await import('../lib/managedGeneration')
+    const channels = await managed.fetchServerChannels(signal)
+    const channel = channels.find((item) => item.id === profile.serverChannelId)
+    if (!channel) throw new Error(t('serverGeneration.channelUnavailable'))
+    return channel.models.map((model) => model.modelId)
+  }
   const adapter = findProviderAdapter({ customProviders: customProvider ? [customProvider] : [] }, profile.provider)
   if (!adapter?.fetchModels) throw new Error(t('settingsMessages.thisCustomProviderHasNoModelList'))
   const useProxy = adapter.features.apiProxy && shouldUseApiProxy(profile.apiProxy)

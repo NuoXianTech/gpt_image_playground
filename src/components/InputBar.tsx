@@ -9,6 +9,7 @@ import { getInputImageUrls } from '../lib/inputImages'
 import { splitBatchPrompts } from '../lib/batchPrompts'
 import { suppressGlobalClicks } from '../lib/clickSuppression'
 import { useTooltip } from '../hooks/useTooltip'
+import { resolveServerSettings, useManagedCatalog } from '../lib/managedGeneration'
 import SizePickerModal from './SizePickerModal'
 import ViewportTooltip from './ViewportTooltip'
 import { ImportIcon, LinkIcon, PlusIcon, SketchIcon } from './icons'
@@ -41,7 +42,9 @@ export default function InputBar() {
   const setParams = useStore((s) => s.setParams)
   const setSettings = useStore((s) => s.setSettings)
   const batchProgress = useStore((s) => s.batchProgress)
-  const settings = useStore((s) => s.settings)
+  const storedSettings = useStore((s) => s.settings)
+  const managed = useManagedCatalog()
+  const settings = useMemo(() => resolveServerSettings(storedSettings), [storedSettings, managed.channels])
   const reusedTaskApiProfileId = useStore((s) => s.reusedTaskApiProfileId)
   const reusedTaskApiModel = useStore((s) => s.reusedTaskApiModel)
   const setReusedTaskApiModel = useStore((s) => s.setReusedTaskApiModel)
@@ -129,8 +132,12 @@ export default function InputBar() {
   // Agent 模式和临时复用其他配置时只列出当前配置
   const canSwitchProfile = appMode === 'gallery' && !isTemporarilyReusedProfile
   const visibleModelGroups = useMemo(() => (
-    getApiProfileModelGroups(settings, activeProfile.id, canSwitchProfile)
-  ), [settings, activeProfile.id, canSwitchProfile])
+    getApiProfileModelGroups(storedSettings, activeProfile.id, canSwitchProfile).map((group) => {
+      const profile = storedSettings.profiles.find((profile) => profile.id === group.profileId)
+      const channel = managed.channels.find((channel) => channel.id === profile?.serverChannelId)
+      return channel ? { ...group, modelCredits: Object.fromEntries(channel.models.map((model) => [model.modelId, model.creditsPerImage])) } : group
+    })
+  ), [storedSettings, activeProfile.id, canSwitchProfile, managed.channels])
   const getModelUnsupportedReason = useCallback((profileId: string, model: string) => {
     const profile = settings.profiles.find((item) => item.id === profileId)
     if (!profile) return null
@@ -154,9 +161,9 @@ export default function InputBar() {
       return
     }
     setSettings({
-      profiles: settings.profiles.map((profile) => profile.id === activeProfile.id ? { ...profile, selectedModel: model } : profile),
+      profiles: storedSettings.profiles.map((profile) => profile.id === activeProfile.id ? { ...profile, selectedModel: model } : profile),
     })
-  }, [activeProfile.id, isTemporarilyReusedProfile, setReusedTaskApiModel, setSettings, settings.profiles])
+  }, [activeProfile.id, isTemporarilyReusedProfile, setReusedTaskApiModel, setSettings, storedSettings.profiles])
   const handleModelPick = useCallback((profileId: string, model: string) => {
     if (!canSwitchProfile || profileId === activeProfile.id) {
       handleModelChange(model)
@@ -165,9 +172,9 @@ export default function InputBar() {
     // 切换配置时一并记住该配置选中的模型
     setSettings({
       activeProfileId: profileId,
-      profiles: settings.profiles.map((profile) => profile.id === profileId ? { ...profile, selectedModel: model } : profile),
+      profiles: storedSettings.profiles.map((profile) => profile.id === profileId ? { ...profile, selectedModel: model } : profile),
     })
-  }, [activeProfile.id, canSwitchProfile, handleModelChange, setSettings, settings.profiles])
+  }, [activeProfile.id, canSwitchProfile, handleModelChange, setSettings, storedSettings.profiles])
   const openApiSettings = useCallback(() => {
     setShowSettings(true, 'api')
   }, [setShowSettings])

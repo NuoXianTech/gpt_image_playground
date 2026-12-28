@@ -45,7 +45,7 @@ async function post(path: string, body: unknown, auth = headers) {
 describe('模型与渠道管理', () => {
   it('要求管理员权限与 CSRF，数据库版本保持 1', async () => {
     expect((await fetch(`${base}/api/admin/generation-config`)).status).toBe(401)
-    for (const path of ['models', 'models/missing', 'models/missing/delete', 'model-groups/missing', 'model-groups/missing/delete', 'channels', 'channels/missing', 'channels/missing/delete', 'channels/fetch-models']) {
+    for (const path of ['channels', 'channels/missing', 'channels/missing/delete', 'channels/fetch-models']) {
       expect((await post(path, {}, {})).status).toBe(401)
       expect((await post(path, {}, { Cookie: headers.Cookie })).status).toBe(403)
     }
@@ -56,21 +56,14 @@ describe('模型与渠道管理', () => {
     expect(db.prepare('PRAGMA user_version').get()!.user_version).toBe(1)
   })
 
-  it('模型依附渠道，同模型可在不同渠道使用不同价格，渠道内禁止重复 ID', async () => {
-    expect((await post('models', model)).status).toBe(400)
-    const first = await (await post('channels', channel)).json()
-    const second = await (await post('channels', { ...channel, name: '第二渠道', provider: 'new-api' })).json()
-    const response = await post('models', { ...model, name: ' GPT Image ', channelId: first.id })
-    expect(response.status).toBe(201)
-    const item = await response.json()
-    expect(item).toMatchObject({ ...model, channelId: first.id })
-    expect((await post('models', { ...model, channelId: first.id })).status).toBe(409)
-    expect((await post('models', { ...model, channelId: 'missing' })).status).toBe(400)
-    expect((await post('models', { ...model, channelId: second.id, creditsPerImage: 12 })).status).toBe(201)
-    expect(readGenerationConfig(db).models.map((item) => item.creditsPerImage)).toEqual([12, 5])
-    expect(await (await post(`models/${item.id}`, { creditsPerImage: 0, enabled: false })).json()).toMatchObject({ channelId: first.id, creditsPerImage: 0, enabled: false })
-    expect((await post(`models/${item.id}`, { channelId: second.id })).status).toBe(409)
-    expect((await post(`models/${item.id}/delete`, {})).status).toBe(200)
+  it('模型随配置保存，同模型在不同配置使用独立名称与价格', async () => {
+    const first = await (await post('channels', { ...channel, models: [model] })).json()
+    const second = await (await post('channels', { ...channel, name: '第二配置', provider: 'new-api', models: [{ ...model, name: '另一个名称', creditsPerImage: 12 }] })).json()
+    expect(readGenerationConfig(db).models.map((item) => item.creditsPerImage)).toEqual([5, 12])
+    expect((await post(`channels/${first.id}`, { models: [model, model] })).status).toBe(400)
+    expect((await post(`channels/${first.id}`, { models: [{ ...model, creditsPerImage: 0, enabled: false }] })).status).toBe(200)
+    expect(readGenerationConfig(db).models.find((item) => item.channelId === second.id)).toMatchObject({ name: '另一个名称', creditsPerImage: 12, enabled: true })
+    expect((await post(`channels/${first.id}/delete`, {})).status).toBe(200)
     expect(readGenerationConfig(db).models).toHaveLength(1)
     expect((await post(`channels/${second.id}/delete`, {})).status).toBe(200)
     expect(readGenerationConfig(db).models).toEqual([])
@@ -97,69 +90,6 @@ describe('模型与渠道管理', () => {
     expect(await (await post(`channels/${saved.id}`, { clearApiKey: true, enabled: false })).json()).toMatchObject({ hasApiKey: false })
   })
 
-  it('模型统一积分与渠道单独积分一次保存，相同金额的单独积分也能保持独立', async () => {
-    const first = await (await post('channels', { ...channel, models: [model] })).json()
-    const second = await (await post('channels', { ...channel, name: '第二渠道', models: [model] })).json()
-    const models = readGenerationConfig(db).models
-    const path = `model-groups/${encodeURIComponent(model.modelId)}`
-    expect((await post(path, { name: '统一名称', creditsPerImage: 8, channels: models.map((item) => ({ id: item.id, creditsPerImage: item.channelId === second.id ? 12 : null, enabled: true })) })).status).toBe(200)
-    expect(readGenerationConfig(db).models.map((item) => [item.name, item.creditsPerImage])).toEqual([['统一名称', 8], ['统一名称', 12]])
-    expect((await post(path, { creditsPerImage: 10 })).status).toBe(200)
-    let config = await (await fetch(`${base}/api/admin/generation-config`, { headers })).json()
-    expect(config.modelDefaults[model.modelId]).toEqual({ name: '统一名称', creditsPerImage: 10, channelCredits: { [second.id]: 12 } })
-    expect(config.models.map((item: { creditsPerImage: number }) => item.creditsPerImage)).toEqual([10, 12])
-    expect((await post(path, { channels: models.map((item) => ({ id: item.id, creditsPerImage: item.channelId === first.id ? 10 : null, enabled: true })) })).status).toBe(200)
-    expect((await post(path, { creditsPerImage: 11 })).status).toBe(200)
-    config = await (await fetch(`${base}/api/admin/generation-config`, { headers })).json()
-    expect(config.models.map((item: { creditsPerImage: number }) => item.creditsPerImage)).toEqual([10, 11])
-    expect(config.modelDefaults[model.modelId].channelCredits).toEqual({ [first.id]: 10 })
-    expect((await post(`channels/${first.id}`, { name: '渠道改名' })).status).toBe(200)
-    expect((await post(path, { creditsPerImage: 0, channels: models.map((item) => ({ id: item.id, creditsPerImage: null, enabled: item.channelId === first.id })) })).status).toBe(200)
-    expect(readGenerationConfig(db).models.map((item) => [item.creditsPerImage, item.enabled])).toEqual([[0, true], [0, false]])
-    expect((await post(path, { enabled: false })).status).toBe(200)
-    expect(readGenerationConfig(db).models.every((item) => !item.enabled)).toBe(true)
-    expect((await post(path, { modelId: 'relay/gpt-image-2' })).status).toBe(200)
-    config = await (await fetch(`${base}/api/admin/generation-config`, { headers })).json()
-    expect(config.modelDefaults[model.modelId]).toBeUndefined()
-    expect(config.modelDefaults['relay/gpt-image-2']).toEqual({ name: '统一名称', creditsPerImage: 0, channelCredits: {} })
-    expect(db.prepare('PRAGMA user_version').get()!.user_version).toBe(1)
-  })
-
-  it('模型组拒绝无效价格、过期渠道列表和重复模型 ID，不留下部分修改', async () => {
-    const first = await (await post('channels', { ...channel, models: [model, { ...model, modelId: 'other-model' }] })).json()
-    await post('channels', { ...channel, name: '第二渠道', models: [model] })
-    const config = readGenerationConfig(db)
-    const saved = db.prepare("SELECT value FROM app_meta WHERE key = 'model_defaults'").get()!.value
-    const logs = db.prepare('SELECT COUNT(*) AS n FROM audit_logs').get()!.n
-    const rows = config.models.filter((item) => item.modelId === model.modelId).map((item) => ({ id: item.id, creditsPerImage: null as number | null, enabled: true }))
-    const path = `model-groups/${encodeURIComponent(model.modelId)}`
-    for (const price of [-1, 1.5, 100001, null, '10']) expect((await post(path, { name: '错误名称', creditsPerImage: price, channels: rows })).status).toBe(400)
-    expect((await post(path, { channels: rows.map((row, idx) => ({ ...row, creditsPerImage: idx ? -1 : 10 })) })).status).toBe(400)
-    expect((await post(path, { channels: [rows[0]] })).status).toBe(409)
-    expect((await post(path, { channels: [rows[0], { ...rows[1], id: 'deleted-model' }] })).status).toBe(409)
-    expect((await post(path, { channels: [rows[0], rows[0]] })).status).toBe(400)
-    expect((await post(path, { modelId: 'other-model' })).status).toBe(409)
-    expect((await post(path, { channelId: first.id })).status).toBe(400)
-    expect(readGenerationConfig(db)).toEqual(config)
-    expect(db.prepare("SELECT value FROM app_meta WHERE key = 'model_defaults'").get()!.value).toBe(saved)
-    expect(db.prepare('SELECT COUNT(*) AS n FROM audit_logs').get()!.n).toBe(logs)
-  })
-
-  it('删除模型组清理所有渠道的同 ID 配置，保留同名不同 ID 模型，删除渠道清理其单独价格', async () => {
-    const first = await (await post('channels', { ...channel, models: [model, { ...model, modelId: 'other-model' }] })).json()
-    const second = await (await post('channels', { ...channel, name: '第二渠道', models: [{ ...model, creditsPerImage: 12 }] })).json()
-    expect((await post(`channels/${second.id}/delete`, {})).status).toBe(200)
-    let config = await (await fetch(`${base}/api/admin/generation-config`, { headers })).json()
-    expect(config.modelDefaults[model.modelId].channelCredits).toEqual({})
-    await post('channels', { ...channel, name: '第三渠道', models: [model] })
-    expect((await post(`model-groups/${encodeURIComponent(model.modelId)}/delete`, {})).status).toBe(200)
-    config = await (await fetch(`${base}/api/admin/generation-config`, { headers })).json()
-    expect(config.models).toMatchObject([{ channelId: first.id, name: model.name, modelId: 'other-model' }])
-    expect(Object.keys(config.modelDefaults)).toEqual(['other-model'])
-    expect(config.channels).toHaveLength(2)
-    expect((await post(`model-groups/${encodeURIComponent(model.modelId)}/delete`, {})).status).toBe(404)
-  })
-
   it('渠道和模型原子保存，保留同 ID 模型的记录，删除渠道同时删除所属模型并记录日志', async () => {
     const saved = await (await post('channels', { ...channel, models: [model] })).json()
     const id = readGenerationConfig(db).models[0].id
@@ -180,7 +110,7 @@ describe('模型与渠道管理', () => {
     { name: '' }, { name: 'x'.repeat(81) }, { provider: 'invalid' }, { baseUrl: 'ftp://example.com' },
     { baseUrl: 'https://user:pass@example.com' }, { baseUrl: 'https://example.com?key=secret' }, { baseUrl: 'https://exam\\ple.com' },
     { apiKey: '\ninvalid' }, { apiKey: 'x'.repeat(4097) }, { enabled: 'true' }, { hasApiKey: true },
-    { settings: { timeout: 9 } }, { settings: { apiMode: 'invalid' } }, { settings: { unknown: true } }, { models: 'invalid' },
+    { settings: { timeout: 9 } }, { settings: { apiMode: 'invalid' } }, { settings: { unknown: true } }, { settings: { hideProvider: 'true' } }, { models: 'invalid' },
   ])('非法渠道配置保持原数据和日志：%j', async (patch) => {
     const saved = await (await post('channels', channel)).json()
     const previous = readGenerationConfig(db)
@@ -287,4 +217,42 @@ describe('模型与渠道管理', () => {
       await new Promise<void>((resolve) => upstream.close(() => resolve()))
     }
   })
+})
+
+it('隐藏服务商开关独立保存并下发，用户目录始终不包含地址和密钥', async () => {
+  const saved = await (await post('channels', { ...channel, models: [model] })).json()
+  expect(saved.settings.hideProvider).toBe(true)
+  for (const hideProvider of [false, true]) {
+    expect((await post(`channels/${saved.id}`, { settings: { hideProvider } })).status).toBe(200)
+    const config = await (await fetch(`${base}/api/admin/generation-config`, { headers })).json()
+    expect(config).not.toHaveProperty('modelDefaults')
+    expect(config.channels[0].settings.hideProvider).toBe(hideProvider)
+    const catalog = await (await fetch(`${base}/api/generation/channels`, { headers })).json()
+    expect(catalog[0]).toMatchObject({ id: saved.id, name: channel.name, provider: 'openai', settings: { hideProvider }, models: [{ ...model, channelId: saved.id }] })
+    expect(catalog[0]).not.toHaveProperty('baseUrl')
+    expect(catalog[0]).not.toHaveProperty('apiKey')
+  }
+  expect((await post('models', model)).status).toBe(404)
+  expect((await post(`model-groups/${model.modelId}`, model)).status).toBe(404)
+})
+
+it('网站首选配置从可用目录选择，下发时排在首位，失效后回退且数据库版本保持 1', async () => {
+  const first = await (await post('channels', { ...channel, name: '第一配置', models: [model] })).json()
+  const second = await (await post('channels', { ...channel, name: '第二配置', models: [model] })).json()
+  const disabled = await (await post('channels', { ...channel, name: '停用配置', enabled: false, models: [model] })).json()
+  const settings = await (await fetch(`${base}/api/admin/settings`, { headers })).json()
+  expect(settings.availableConfigurations.map((item: { id: string }) => item.id)).toEqual([second.id, first.id])
+  expect((await post('settings', { ...settings, preferredChannelId: first.id })).status).toBe(200)
+  const catalog = await (await fetch(`${base}/api/generation/channels`, { headers })).json()
+  expect(catalog.map((item: { id: string }) => item.id)).toEqual([first.id, second.id])
+  for (const preferredChannelId of ['missing', disabled.id, null, 1]) expect((await post('settings', { ...settings, preferredChannelId })).status).toBe(400)
+  expect((await post(`channels/${first.id}`, { enabled: false })).status).toBe(200)
+  expect((await (await fetch(`${base}/api/generation/channels`, { headers })).json()).map((item: { id: string }) => item.id)).toEqual([second.id])
+  const updated = await (await fetch(`${base}/api/admin/settings`, { headers })).json()
+  expect(updated.preferredChannelId).toBe('')
+  expect((await post('settings', updated)).status).toBe(200)
+  expect(db.prepare('PRAGMA user_version').get()!.user_version).toBe(1)
+  const publicSettings = await (await fetch(`${base}/api/site`)).json()
+  expect(publicSettings).not.toHaveProperty('availableConfigurations')
+  expect(publicSettings).not.toHaveProperty('preferredChannelId')
 })

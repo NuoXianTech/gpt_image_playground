@@ -37,6 +37,7 @@ export function prepareSettingsForCommit(draft: AppSettings): AppSettings {
   const apiProxyLocked = isApiProxyLocked(proxyConfig)
   const defaultProfileId = getDefaultPresetProfileId() ?? getDefaultApiProfileId(draft)
   const profiles = draft.profiles.map((profile) => {
+    if (profile.serverChannelId) return { ...profile, baseUrl: '', apiKey: '', apiProxy: false }
     const adapter = findProviderAdapter(draft, profile.provider)
     const { defaults, features } = adapter ?? builtinAdapters.get('openai')!
     const nextApiProxy = Boolean(adapter?.features.apiProxy) && apiProxyAvailable && (apiProxyLocked || profile.apiProxy)
@@ -82,7 +83,7 @@ export function getApiProfileDeleteBlock(settings: AppSettings, id: string) {
   return null
 }
 
-export type ModelListConnection = Pick<ApiProfile, 'id' | 'provider' | 'apiMode' | 'baseUrl' | 'apiKey' | 'apiProxy'> & {
+export type ModelListConnection = Pick<ApiProfile, 'id' | 'provider' | 'serverChannelId' | 'apiMode' | 'baseUrl' | 'apiKey' | 'apiProxy'> & {
   modelList?: CustomProviderDefinition['modelList']
 }
 
@@ -90,6 +91,7 @@ export type ModelListConnection = Pick<ApiProfile, 'id' | 'provider' | 'apiMode'
 export function isSameModelListConnection(a: ModelListConnection, b: ModelListConnection) {
   return a.id === b.id
     && a.provider === b.provider
+    && a.serverChannelId === b.serverChannelId
     && a.apiMode === b.apiMode
     && a.baseUrl === b.baseUrl
     && a.apiKey === b.apiKey

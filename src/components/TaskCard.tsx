@@ -9,6 +9,7 @@ import { formatImageRatio } from '../lib/size'
 import { getImageActualParams } from '../lib/imageActualParams'
 import { getParamDisplay, ActualValueBadge } from '../lib/paramDisplay'
 import { getApiProfileDisplayName } from '../lib/profileDisplay'
+import { isTaskProviderHidden } from '../lib/providerDisplay'
 import { DEFAULT_IMAGES_MODEL } from '../providers/profileConfig'
 import { isAgentTaskPromptPending } from '../lib/taskPromptDisplay'
 import { getTaskPromptText } from '../lib/promptImageMentions'
@@ -323,7 +324,7 @@ export default function TaskCard({
               onTouchCancel={(e) => e.stopPropagation()}
             >
               {/* API Name */}
-              {(profileName || task.apiProvider) && (
+              {(profileName || (!isTaskProviderHidden(settings, task) && task.apiProvider)) && (
                 <span className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-fill text-fg-secondary text-xs flex-shrink-0">
                   <CodeIcon className="w-3 h-3 flex-shrink-0 text-fg-faint" />
                   <span className="truncate max-w-[8rem]">

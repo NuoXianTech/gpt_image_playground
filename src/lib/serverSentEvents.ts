@@ -1,4 +1,5 @@
 import { t } from '../i18n'
+export { parseServerSentEventBlock } from '../../shared/generationResponse.ts'
 
 export interface ReadJsonServerSentEventsOptions {
   signals?: Array<AbortSignal | undefined>
@@ -20,12 +21,6 @@ function getServerSentEventData(block: string) {
   }
 
   return dataLines.join('\n').trim()
-}
-
-export function parseServerSentEventBlock(block: string): string | null {
-  const data = getServerSentEventData(block)
-  if (!data || data === '[DONE]') return null
-  return data
 }
 
 export function throwIfAborted(...signals: Array<AbortSignal | undefined>) {

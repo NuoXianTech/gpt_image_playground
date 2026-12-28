@@ -128,6 +128,7 @@ export function switchApiProfileProvider(profile: ApiProfile, provider: ApiProvi
     return {
       ...profile,
       provider,
+      serverChannelId: undefined,
       baseUrl: savedDraft?.baseUrl ?? defaults.baseUrl,
       model: savedDraft?.model ?? defaults.model,
       apiMode: 'images',
@@ -149,6 +150,7 @@ export function switchApiProfileProvider(profile: ApiProfile, provider: ApiProvi
     return {
       ...profile,
       provider: customProvider.id,
+      serverChannelId: undefined,
       baseUrl: savedDraft?.baseUrl ?? (profile.baseUrl || DEFAULT_BASE_URL),
       model: savedDraft?.model ?? (profile.model || DEFAULT_IMAGES_MODEL),
       imageGenerationModel: savedDraft?.imageGenerationModel ?? profile.imageGenerationModel,
@@ -175,6 +177,7 @@ export function switchApiProfileProvider(profile: ApiProfile, provider: ApiProvi
   return {
     ...profile,
     provider,
+    serverChannelId: undefined,
     baseUrl: savedDraft?.baseUrl ?? (provider === 'new-api' ? '' : DEFAULT_BASE_URL),
     model: savedDraft?.model ?? getDefaultModelForMode(nextApiMode),
     imageGenerationModel: savedDraft?.imageGenerationModel ?? profile.imageGenerationModel,
@@ -282,11 +285,13 @@ export function normalizeApiProfile(
     name: typeof record.name === 'string' && record.name.trim() ? record.name : defaults.name,
     description: typeof record.description === 'string' && record.description.trim() ? record.description : undefined,
     provider,
+    serverChannelId: typeof record.serverChannelId === 'string' && record.serverChannelId.trim() ? record.serverChannelId.trim() : undefined,
+    hideProvider: typeof record.hideProvider === 'boolean' ? record.hideProvider : undefined,
     baseUrl: rawBaseUrl,
     apiKey: typeof record.apiKey === 'string' ? record.apiKey : '',
     model: (typeof record.model === 'string' && normalizeModelList(record.model)) || defaults.model,
     selectedModel: typeof record.selectedModel === 'string' && record.selectedModel.trim() ? record.selectedModel.trim() : undefined,
-    showInModelList: record.showInModelList === true ? true : undefined,
+    showInModelList: typeof record.serverChannelId === 'string' ? record.showInModelList !== false : record.showInModelList === true ? true : undefined,
     imageGenerationModel: typeof record.imageGenerationModel === 'string'
       ? record.imageGenerationModel.trim()
       : '',
@@ -294,7 +299,7 @@ export function normalizeApiProfile(
     apiMode,
     reasoningEffort: normalizeReasoningEffort(record.reasoningEffort),
     codexCli: options.codexCli && Boolean(record.codexCli),
-    apiProxy: provider === 'sb2api-async' ? false : typeof record.apiProxy === 'boolean' ? record.apiProxy : defaults.apiProxy,
+    apiProxy: Boolean(record.serverChannelId) || provider === 'sb2api-async' ? false : typeof record.apiProxy === 'boolean' ? record.apiProxy : defaults.apiProxy,
     responseFormatB64Json: typeof record.responseFormatB64Json === 'boolean' ? record.responseFormatB64Json : undefined,
     streamImages,
     streamPartialImages: normalizeStreamPartialImages(record.streamPartialImages, defaults.streamPartialImages),
@@ -413,6 +418,7 @@ export interface ApiProfileModelGroup {
   provider: ApiProvider
   providerLabel: string
   models: string[]
+  modelCredits?: Record<string, number>
 }
 
 /**
@@ -438,7 +444,7 @@ export function getApiProfileModelGroups(
         name: profile.name,
         ...(nameKey && { nameKey }),
         provider: profile.provider,
-        providerLabel: getApiProviderLabel(normalized, profile.provider),
+        providerLabel: profile.hideProvider ? '' : getApiProviderLabel(normalized, profile.provider),
         models: splitModelList(profile.model),
       }
     })
@@ -456,8 +462,8 @@ export function validateApiProfile(
   options?: { checkImageGenerationModel?: boolean },
 ): string | null {
   if (!profile.name.trim()) return '缺少名称'
-  if (!profile.baseUrl.trim() && !shouldUseApiProxy(profile.apiProxy)) return '缺少 API URL'
-  if (!profile.apiKey.trim()) return '缺少 API Key'
+  if (!profile.serverChannelId && !profile.baseUrl.trim() && !shouldUseApiProxy(profile.apiProxy)) return '缺少 API URL'
+  if (!profile.serverChannelId && !profile.apiKey.trim()) return '缺少 API Key'
   if (!profile.model.trim()) return '缺少模型 ID'
   const resolved = resolveApiProfileModel(profile, undefined, customProvider)
   const unsupported = getUnsupportedModelReason(resolved, resolved.model, { customProvider })
@@ -536,6 +542,7 @@ function getProfileMatchKey(profile: ApiProfile, mode: 'url' | 'import' | 'conne
   const responses = !features || features.apiModes.includes('responses')
   return JSON.stringify([
     profile.provider,
+    profile.serverChannelId,
     url ? normalizeProfileBaseUrl(profile.provider, profile.baseUrl)
       : profile.provider === 'new-api' ? normalizeNewApiBaseUrl(profile.baseUrl) : profile.baseUrl.trim().toLowerCase(),
     ...(mode === 'connection' ? [] : [profile.apiKey.trim()]),

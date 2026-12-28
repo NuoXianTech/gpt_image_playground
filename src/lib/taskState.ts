@@ -18,6 +18,8 @@ export function createRunningTask(profile: ApiProfile, prepared: ReturnType<type
     paramSupport: prepared.output.paramSupport,
     apiProvider: profile.provider,
     apiProfileId: profile.id,
+    apiServerChannelId: profile.serverChannelId,
+    apiHideProvider: profile.hideProvider,
     apiProfileName: profile.name,
     apiMode: profile.apiMode,
     apiModel: profile.model,
@@ -63,7 +65,7 @@ export function getTaskAsyncJob(task: TaskRecord): TaskAsyncJob | null {
 
 function getTerminalJobPatch(task: TaskRecord) {
   const job = getTaskAsyncJob(task)
-  return job ? { asyncJob: { ...job, recoverable: false } } : {}
+  return { ...(job ? { asyncJob: { ...job, recoverable: false } } : {}), ...(task.serverJob ? { serverJob: { ...task.serverJob, recoverable: false } } : {}) }
 }
 
 export function createTaskDonePatch(task: TaskRecord, now: number) {
@@ -94,6 +96,7 @@ export function getRecoverableTaskJob(task: TaskRecord) {
 }
 
 export function getTaskRecoveryKind(task: TaskRecord) {
+  if (task.serverJob?.recoverable && task.status !== 'done' && task.error !== AGENT_STOPPED_MESSAGE) return 'server'
   return getRecoverableTaskJob(task)?.kind ?? null
 }
 

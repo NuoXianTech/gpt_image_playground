@@ -9,7 +9,8 @@ import ViewportTooltip from '../ViewportTooltip'
 import Button from '../Button'
 import { BoundedNumberInput } from '../BoundedNumberInput'
 import { Switch } from '../Switch'
-import { SettingRow, SETTING_CARD_CLASS, SETTING_INPUT_CLASS as INPUT_CLASS, SETTING_NUMBER_SM_CLASS } from '../settings/settingFields'
+import Select from '../Select'
+import { SettingRow, SETTING_CARD_CLASS, SETTING_INPUT_CLASS as INPUT_CLASS, SETTING_NUMBER_SM_CLASS, SETTING_SELECT_SM_CLASS, SETTING_SELECT_WRAPPER_CLASS } from '../settings/settingFields'
 
 export default function SiteSettingsTab({ session, refresh, onSessionChange }: { session: AccountSession; refresh: number; onSessionChange: (session: AccountSession | null) => void }) {
   const [settings, setSettings] = useState<SiteSettings | null>(null)
@@ -102,6 +103,14 @@ export default function SiteSettingsTab({ session, refresh, onSessionChange }: {
             <label className="block text-sm font-medium">{t('admin.site.name')}
               <input required maxLength={80} value={settings.name} onChange={(event) => setSettings({ ...settings, name: event.target.value })} className={`${INPUT_CLASS} mt-2`} />
             </label>
+            <SettingRow label={t('admin.site.preferredConfiguration')} control={(
+              <div className={SETTING_SELECT_WRAPPER_CLASS}>
+                <Select fitOptions value={settings.availableConfigurations.some((item) => item.id === settings.preferredChannelId) ? settings.preferredChannelId : ''}
+                  options={[{ value: '', label: t('admin.site.autoConfiguration') }, ...settings.availableConfigurations.map((item) => ({ value: item.id, label: item.name }))]}
+                  onChange={(value) => { setSettings({ ...settings, preferredChannelId: String(value) }); setDirty(true); setSaved(false) }}
+                  disabled={busy} className={SETTING_SELECT_SM_CLASS} />
+              </div>
+            )} />
             <SettingRow label={t('admin.site.allowRegistration')} control={<Switch checked={settings.allowRegistration} onChange={(checked) => { setSettings({ ...settings, allowRegistration: checked }); setDirty(true); setSaved(false) }} label={t('admin.site.allowRegistration')} disabled={busy} />} />
             <SettingRow label={t('admin.site.requireEmailVerification')} control={<Switch checked={settings.requireEmailVerification} onChange={(checked) => { setSettings({ ...settings, requireEmailVerification: checked }); setDirty(true); setSaved(false) }} label={t('admin.site.requireEmailVerification')} disabled={busy} />} />
             <SettingRow label={t('credits.dailyCredits')} description={t('credits.dailyHint')} control={<div className="w-28"><BoundedNumberInput label={t('credits.dailyCredits')} value={settings.dailyCredits} min={0} max={1000000} onCommit={(dailyCredits) => { setSettings({ ...settings, dailyCredits }); setDirty(true); setSaved(false) }} className={SETTING_NUMBER_SM_CLASS} /></div>} />

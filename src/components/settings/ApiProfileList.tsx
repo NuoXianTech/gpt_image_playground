@@ -9,7 +9,11 @@ import { createDefaultOpenAIProfile, getDefaultApiProfileId } from '../../provid
 import { useStore } from '../../store'
 import { normalizeSettings } from '../../store/settingsSchema'
 import { reorderById, useVerticalDragReorder } from '../../hooks/useVerticalDragReorder'
-import { ChevronDownIcon, CopyIcon, DragHandleIcon, LinkIcon, PlusIcon, TrashIcon } from '../icons'
+import { useTooltip } from '../../hooks/useTooltip'
+import { mergeManagedProfiles, useManagedGeneration } from '../../lib/managedGeneration'
+import { useAccount } from '../../lib/account'
+import { ChevronDownIcon, CopyIcon, DragHandleIcon, LinkIcon, PlusIcon, RefreshIcon, TrashIcon } from '../icons'
+import ViewportTooltip from '../ViewportTooltip'
 import { TooltipButton } from '../TooltipButton'
 import { t, useLanguage } from '../../lib/i18n'
 
@@ -20,8 +24,19 @@ interface ApiProfileListProps {
   onCopyImportUrl: (profile: ApiProfile) => void
 }
 
+function SiteProfileBadge({ className }: { className: string }) {
+  const tooltip = useTooltip()
+  return <span {...tooltip.handlers} className={`relative ${className}`}>
+    {t('apiProfileList.siteConfiguration')}
+    <ViewportTooltip {...tooltip.tooltipProps}>{t('apiProfileList.siteConfigurationHint')}</ViewportTooltip>
+  </span>
+}
+
 export default function ApiProfileList({ draft, activeProfile, commitSettings, onCopyImportUrl }: ApiProfileListProps) {
   useLanguage()
+  const channels = useManagedGeneration((s) => s.channels)
+  const owner = useManagedGeneration((s) => s.userId)
+  const userId = useAccount((s) => s.session?.user?.id)
   const dismissPresetProfile = useStore((s) => s.dismissPresetProfile)
   const reusedTaskApiProfileId = useStore((s) => s.reusedTaskApiProfileId)
   const setReusedTaskApiProfile = useStore((s) => s.setReusedTaskApiProfile)
@@ -120,15 +135,26 @@ export default function ApiProfileList({ draft, activeProfile, commitSettings, o
     <>
       <div className="mb-1.5 flex items-center gap-1.5">
         <span className="block text-sm text-fg-secondary">{t('apiProfileList.currentConfiguration')}</span>
-        <TooltipButton
+        {!presetConfigOnly && userId && owner === userId && channels.length > 0 && <TooltipButton
+          tooltip={t('apiProfileList.restoreSiteDefaults')}
+          onClick={() => {
+            setShowProfileMenu(false)
+            setReusedTaskApiProfile(null)
+            commitSettings(mergeManagedProfiles(draft, channels, userId, true))
+          }}
+          className="flex h-5 w-5 items-center justify-center rounded-md text-fg-faint transition hover:bg-fill hover:text-fg-secondary"
+        >
+          <RefreshIcon className="h-3.5 w-3.5" />
+        </TooltipButton>}
+        {!activeProfile.serverChannelId && <TooltipButton
           tooltip={t('apiProfileList.copyImportUrl')}
           ariaLabel={t('apiProfileList.copyImportUrlFor', { activeProfileName })}
           onClick={() => confirmCopyProfileImportUrl(activeProfile)}
           className="flex h-5 w-5 items-center justify-center rounded-md text-fg-faint transition hover:bg-fill hover:text-fg-secondary"
         >
           <LinkIcon className="h-3.5 w-3.5" />
-        </TooltipButton>
-        {!presetConfigOnly && (
+        </TooltipButton>}
+        {!presetConfigOnly && !activeProfile.serverChannelId && (
           <TooltipButton
             tooltip={t('apiProfileList.duplicateCurrentConfiguration')}
             ariaLabel={t('apiProfileList.duplicateConfiguration', { activeProfileName })}
@@ -153,9 +179,10 @@ export default function ApiProfileList({ draft, activeProfile, commitSettings, o
         >
           <span className="flex min-w-0 items-center gap-2">
             <span className="min-w-0 truncate">{activeProfileName}</span>
-            <span className="shrink-0 rounded bg-tint-blue px-1.5 py-0.5 text-[10px] font-medium text-tone-blue">
+            {!activeProfile.hideProvider && <span className="shrink-0 rounded bg-tint-blue px-1.5 py-0.5 text-[10px] font-medium text-tone-blue">
               {getApiProviderDisplayLabel(draft, activeProfile.provider)}
-            </span>
+            </span>}
+            {activeProfile.serverChannelId && <SiteProfileBadge className="shrink-0 rounded bg-tint-blue px-1.5 py-0.5 text-[10px] font-medium text-tone-blue" />}
           </span>
           <ChevronDownIcon className={`w-3.5 h-3.5 flex-shrink-0 text-fg-faint transition-transform duration-200 ${showProfileMenu ? 'rotate-180' : ''}`} />
         </button>
@@ -214,13 +241,14 @@ export default function ApiProfileList({ draft, activeProfile, commitSettings, o
                           </div>
                         )}
                         <span className="min-w-0 truncate">{profileName}</span>
-                        <span className={`rounded px-1.5 py-0.5 text-[10px] shrink-0 ${profile.id === activeProfile.id ? 'bg-tint-blue-strong text-tone-blue-strong' : 'bg-fill text-fg-muted'}`}>
+                        {!profile.hideProvider && <span className={`rounded px-1.5 py-0.5 text-[10px] shrink-0 ${profile.id === activeProfile.id ? 'bg-tint-blue-strong text-tone-blue-strong' : 'bg-fill text-fg-muted'}`}>
                           {getApiProviderDisplayLabel(draft, profile.provider)}
-                        </span>
+                        </span>}
+                        {profile.serverChannelId && <SiteProfileBadge className={`rounded px-1.5 py-0.5 text-[10px] shrink-0 ${profile.id === activeProfile.id ? 'bg-tint-blue-strong text-tone-blue-strong' : 'bg-fill text-fg-muted'}`} />}
                       </div>
 
                       <div className="flex shrink-0 items-center gap-1">
-                        <TooltipButton
+                        {!profile.serverChannelId && <TooltipButton
                           tooltip={t('apiProfileList.copyImportUrl')}
                           ariaLabel={t('apiProfileList.copyImportUrlFor2', { profileName })}
                           stopPropagation
@@ -232,8 +260,8 @@ export default function ApiProfileList({ draft, activeProfile, commitSettings, o
                           className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-fg-faint opacity-60 transition-all hover:bg-fill hover:text-fg-secondary hover:opacity-100"
                         >
                           <LinkIcon className="h-3.5 w-3.5" />
-                        </TooltipButton>
-                        {!presetConfigOnly && (isDefaultProfile || draft.profiles.length > 1) && (
+                        </TooltipButton>}
+                        {!presetConfigOnly && !profile.serverChannelId && (isDefaultProfile || draft.profiles.length > 1) && (
                           <TooltipButton
                             tooltip={isPresetProfile && presetDeletionPrevented ? t('apiProfileList.presetConfigurationsCanTBeDeleted') : t('apiProfileList.deleteConfiguration')}
                             disabled={isPresetProfile && presetDeletionPrevented}

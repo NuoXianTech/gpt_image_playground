@@ -6,6 +6,7 @@ import { inTransaction } from './database.ts'
 import { encryptSecret } from './secrets.ts'
 import { readSiteSettings } from './siteSettings.ts'
 import { MAX_CREDIT_CHANGE, readCreditSettings } from './credits.ts'
+import { readGenerationCatalog } from './generation.ts'
 
 export function registerAdminRoutes(app: Express, opts: { db: DatabaseSync; requireCsrf: RequestHandler; secretKey: Buffer }) {
   const db = opts.db
@@ -15,6 +16,7 @@ export function registerAdminRoutes(app: Express, opts: { db: DatabaseSync; requ
     const smtp = body?.smtp
     if (!body || typeof body.name !== 'string' || !body.name.trim() || body.name.trim().length > 80 || typeof body.allowRegistration !== 'boolean'
       || !Number.isSafeInteger(body.dailyCredits) || body.dailyCredits < 0 || body.dailyCredits > MAX_CREDIT_CHANGE
+      || typeof body.preferredChannelId !== 'string' || (body.preferredChannelId !== '' && !readGenerationCatalog(db).some((channel) => channel.id === body.preferredChannelId))
       || !smtp || typeof smtp.host !== 'string' || smtp.host.length > 255 || (smtp.host && !/^[a-zA-Z0-9.:-]+$/.test(smtp.host))
       || !Number.isInteger(smtp.port) || smtp.port < 1 || smtp.port > 65535 || typeof smtp.secure !== 'boolean'
       || typeof smtp.username !== 'string' || smtp.username.length > 254 || typeof smtp.from !== 'string' || (smtp.from && !normalizeEmail(smtp.from))
@@ -33,6 +35,7 @@ export function registerAdminRoutes(app: Express, opts: { db: DatabaseSync; requ
       const previousCredits = readCreditSettings(db).dailyCredits
       db.prepare("INSERT INTO app_meta VALUES ('daily_credits', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(String(body.dailyCredits))
       db.prepare("INSERT INTO app_meta VALUES ('email_verification_required', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(String(requireEmailVerification))
+      db.prepare("INSERT INTO app_meta VALUES ('preferred_generation_channel', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(body.preferredChannelId)
       db.prepare(`UPDATE site_settings SET name = ?, allow_registration = ?,
         smtp_host = ?, smtp_port = ?, smtp_secure = ?, smtp_username = ?, smtp_from = ?,
         smtp_password = CASE WHEN ? THEN '' WHEN ? IS NOT NULL THEN ? ELSE smtp_password END WHERE id = 1`).run(

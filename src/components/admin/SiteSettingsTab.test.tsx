@@ -20,7 +20,7 @@ let app: HTMLDivElement
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   setLanguage('zh-CN')
-  settings = { name: 'Site', allowRegistration: true, emailEnabled: true, requireEmailVerification: false, dailyCredits: 10, smtp: { host: 'smtp.example.com', port: 587, secure: false, username: 'mail-user', from: 'sender@example.com', hasPassword: true } }
+  settings = { name: 'Site', allowRegistration: true, emailEnabled: true, requireEmailVerification: false, dailyCredits: 10, preferredChannelId: '', availableConfigurations: [{ id: 'first', name: '配置一' }, { id: 'second', name: '配置二' }], smtp: { host: 'smtp.example.com', port: 587, secure: false, username: 'mail-user', from: 'sender@example.com', hasPassword: true } }
   vi.stubGlobal('fetch', vi.fn(async (url, opts) => {
     if (url === '/api/admin/mail/test') return Response.json({ ok: true })
     if (opts?.method === 'POST') settings = { ...JSON.parse(opts.body as string), emailEnabled: true }
@@ -46,6 +46,17 @@ function editInput(input: HTMLInputElement, value: string) {
     input.dispatchEvent(new Event('input', { bubbles: true }))
   })
 }
+
+it('首选配置复用设置下拉框，选择后随网站设置保存', async () => {
+  await act(async () => root.render(<SiteSettingsTab session={session} refresh={0} onSessionChange={vi.fn()} />))
+  expect(app.textContent).toContain('首选配置')
+  const trigger = Array.from(app.querySelectorAll<HTMLElement>('.cursor-pointer')).find((el) => el.textContent === '首个可用配置')!
+  act(() => trigger.click())
+  act(() => (app.querySelector('[data-option-value="second"]') as HTMLElement).click())
+  expect(app.textContent).toContain('配置二')
+  await act(async () => app.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+  expect(JSON.parse(vi.mocked(fetch).mock.calls.find(([, opts]) => opts?.method === 'POST')![1]!.body as string).preferredChannelId).toBe('second')
+})
 
 it('测试邮件使用已保存配置，改动后先保存，更换收件邮箱不使配置变脏', async () => {
   await act(async () => root.render(<SiteSettingsTab session={session} refresh={0} onSessionChange={vi.fn()} />))

@@ -78,6 +78,26 @@ export function openDatabase(path: string) {
       );
       CREATE INDEX IF NOT EXISTS credit_entries_user ON credit_entries(user_id, id DESC);
       CREATE UNIQUE INDEX IF NOT EXISTS credit_entries_checkin ON credit_entries(user_id, checkin_date) WHERE checkin_date IS NOT NULL;
+      CREATE TABLE IF NOT EXISTS generation_requests (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        channel_id TEXT NOT NULL,
+        channel TEXT NOT NULL,
+        model TEXT NOT NULL,
+        fingerprint TEXT NOT NULL,
+        requested INTEGER NOT NULL,
+        price INTEGER NOT NULL,
+        charged INTEGER NOT NULL,
+        state TEXT NOT NULL,
+        job_id TEXT,
+        response_status INTEGER,
+        response_type TEXT,
+        response_body TEXT,
+        created_at INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS generation_requests_job ON generation_requests(user_id, channel_id, job_id);
+      CREATE INDEX IF NOT EXISTS generation_requests_state ON generation_requests(state, created_at);
     `)
     return db
   } catch (err) {

@@ -1,5 +1,6 @@
 import { DEFAULT_STREAM_PARTIAL_IMAGES, type ApiProfile, type AppSettings, type ImageSearchGrounding, type ResponsesOutputItem, type TaskParams, type TaskRecord } from '../types'
 import { DEFAULT_API_TIMEOUT } from './profileConfig'
+import { bindManagedRequestContext, getManagedRequestContext, ManagedGenerationPendingError } from '../lib/managedRequest'
 import { blobToDataUrl, IMAGE_MIME_BY_EXTENSION } from '../lib/dataUrl'
 import { DEFAULT_SVG_MODEL, getImageGenerationModel, getProviderOutputFormat, isVectorOrAnimatedFormat, prepareImageRequest, supportsImageMarkup, usesNativeGeminiApi } from '../domain/image'
 import { apiFetch } from '../lib/platform'
@@ -55,6 +56,7 @@ export const MAX_IMAGE_INPUT_PAYLOAD_BYTES = 512 * 1024 * 1024
 export const PROMPT_REWRITE_GUARD_PREFIX = 'Please use the following text as the complete prompt for the image tool. Keep its wording, details, and any requested dimensions.'
 
 export interface CallApiOptions {
+  managedRequest?: import('../lib/managedRequest').ManagedRequestContext
   prepared?: ReturnType<typeof prepareImageRequest>
   signal?: AbortSignal
   settings: AppSettings
@@ -203,8 +205,9 @@ export function createRequestTimeoutError(timeoutSeconds: number) {
   return new DOMException(`请求超时：超过 ${timeoutSeconds} 秒仍未完成，请稍后重试或提高超时时间。`, 'AbortError')
 }
 
-export function createTimedImageRequest(timeoutSeconds: number, signal?: AbortSignal) {
+export function createTimedImageRequest(timeoutSeconds: number, signal?: AbortSignal, context?: import('../lib/managedRequest').ManagedRequestContext) {
   const controller = new AbortController()
+  bindManagedRequestContext(controller.signal, context ?? getManagedRequestContext(signal))
   const abort = () => controller.abort(signal?.reason)
   if (signal?.aborted) abort()
   else signal?.addEventListener('abort', abort, { once: true })
@@ -387,12 +390,17 @@ function mergeConcurrentApiResults(results: PromiseSettledResult<CallApiResult>[
 export async function callConcurrentImageRequests(opts: CallApiOptions, callSingle: (options: CallApiOptions) => Promise<CallApiResult>) {
   const results = await Promise.allSettled(Array.from({ length: opts.params.n }, (_, requestIndex) => callSingle({
     ...opts,
+    managedRequest: opts.managedRequest ? { ...opts.managedRequest, requestIndex } : undefined,
     params: { ...opts.params, n: 1 },
     onPartialImage: opts.onPartialImage
       ? (partial) => opts.onPartialImage?.({ ...partial, requestIndex })
       : undefined,
   })))
   if (opts.signal?.aborted) throw opts.signal.reason
+  if (opts.managedRequest) {
+    const pending = results.find((result) => result.status === 'rejected' && (result.reason instanceof ManagedGenerationPendingError || result.reason instanceof Error && result.reason.name === 'AbortError'))
+    if (pending?.status === 'rejected') throw pending.reason
+  }
   return mergeConcurrentApiResults(results)
 }
 

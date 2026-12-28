@@ -1,7 +1,7 @@
 import type { IMAGE_BACKGROUNDS, IMAGE_COMPLEXITIES, IMAGE_PARAMETER_VALUES, IMAGE_THINKING_LEVELS, OUTPUT_FORMATS } from './domain/image/parameterSchema'
 
-export type { AccountUser, AccountSession, AdminOverview, AuditEntry, AdminPage, PublicSiteSettings, SiteSettings, ManagedAnnouncement, ManagedModel, ManagedModelDefault, ManagedModelGroup, ManagedChannel, GenerationConfig } from '../server/types'
-export type { CreditSettings, CreditAccount, CreditUser, CreditEntry } from '../server/types'
+export type { AccountUser, AccountSession, AdminOverview, AuditEntry, AdminPage, PublicSiteSettings, SiteSettings, ManagedAnnouncement, ManagedModel, ManagedChannel, GenerationConfig } from '../server/types'
+export type { CreditSettings, CreditAccount, CreditUser, CreditEntry, GenerationChannel, GenerationRequestInput } from '../server/types'
 
 export {
   GIF_FRAME_COUNT_RANGE, GIF_FRAME_DURATION_RANGE, IMAGE_BACKGROUNDS, IMAGE_COMPLEXITIES, IMAGE_PARAMETER_VALUES,
@@ -126,6 +126,8 @@ export interface ApiProfile {
   /** 预置配置的 Markdown 说明。 */
   description?: string
   provider: ApiProvider
+  serverChannelId?: string
+  hideProvider?: boolean
   baseUrl: string
   apiKey: string
   /** 模型 ID 列表，多个模型以 `, ` 分隔 */
@@ -374,6 +376,8 @@ export interface TaskRecord {
   apiProvider?: ApiProvider
   /** 生成时使用的 API 配置 ID */
   apiProfileId?: string
+  apiServerChannelId?: string
+  apiHideProvider?: boolean
   /** 生成时使用的 Provider 名称 */
   apiProfileName?: string
   /** 生成时使用的 API 模式 */
@@ -381,6 +385,13 @@ export interface TaskRecord {
   /** 生成时使用的模型 ID */
   apiModel?: string
   asyncJob?: TaskAsyncJob
+  serverJob?: {
+    id: string
+    userId: string
+    profile: ApiProfile
+    requests: number[]
+    recoverable: boolean
+  }
   /** API 返回的实际生效参数，用于标记与请求值不一致的情况 */
   actualParams?: Partial<TaskParams>
   /** 输出图片对应的实际生效参数，key 为 outputImages 中的图片 id */

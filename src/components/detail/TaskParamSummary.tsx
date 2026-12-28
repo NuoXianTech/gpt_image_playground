@@ -5,7 +5,7 @@ import { getImageActualParams } from '../../lib/imageActualParams'
 import { DetailParamValue, formatBackgroundLabel, supportsTaskParam } from '../../lib/paramDisplay'
 import type { getTaskOutputSlots } from '../../lib/taskState'
 import { getApiProfileDisplayName } from '../../lib/profileDisplay'
-import { getApiProviderDisplayLabel } from '../../lib/providerDisplay'
+import { getApiProviderDisplayLabel, isTaskProviderHidden } from '../../lib/providerDisplay'
 import { useStore } from '../../store'
 import { t, useLanguage } from '../../lib/i18n'
 
@@ -43,6 +43,7 @@ export default function TaskParamSummary({ task, slot, imageSize, isAgentTask }:
   ].filter(Boolean).join(', ')
   const gif = fields.gif && params.output_format === 'gif'
   const profileName = task.apiProfileName && getApiProfileDisplayName({ id: task.apiProfileId ?? '', name: task.apiProfileName })
+  const hideProvider = isTaskProviderHidden(settings, task)
   const showSourceInfo = Boolean(task.apiProvider || profileName || task.apiModel)
 
   const responseValue = (key: keyof TaskParams, tooltip?: string) => (
@@ -114,8 +115,9 @@ export default function TaskParamSummary({ task, slot, imageSize, isAgentTask }:
           <span className="text-fg-faint">{t('taskParamSummary.source')}</span>
           <br />
           <div className="mt-0.5 overflow-x-auto hide-scrollbar whitespace-nowrap mask-edge-r pr-2">
-            <span className="font-medium text-fg-body">{task.apiProvider ? getApiProviderDisplayLabel(settings, task.apiProvider) : t('taskParamSummary.unknown')}</span>
-            <span className="text-fg-faint"> · {profileName || t('taskParamSummary.unknown')} · {task.apiModel || t('taskParamSummary.unknown')}</span>
+            {!hideProvider && <span className="font-medium text-fg-body">{task.apiProvider ? getApiProviderDisplayLabel(settings, task.apiProvider) : t('taskParamSummary.unknown')} · </span>}
+            <span className={hideProvider ? 'font-medium text-fg-body' : 'text-fg-faint'}>{profileName || t('taskParamSummary.unknown')}</span>
+            <span className="text-fg-faint"> · {task.apiModel || t('taskParamSummary.unknown')}</span>
           </div>
         </div>
       )}

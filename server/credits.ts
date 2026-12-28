@@ -23,11 +23,11 @@ export function readCreditAccount(db: DatabaseSync, userId: string, now = Date.n
 }
 
 // 调用方持有写事务，余额与流水必须同时提交。
-function changeCredits(db: DatabaseSync, opts: { userId: string; amount: number; kind: 'checkin' | 'adjustment'; reason: string; actorId: string; requestId: string; now: number; checkinDate?: string }) {
+export function changeCredits(db: DatabaseSync, opts: { userId: string; amount: number; kind: 'checkin' | 'adjustment' | 'generation' | 'refund'; reason: string; actorId: string; requestId: string; now: number; checkinDate?: string }) {
   const current = Number(db.prepare('SELECT balance FROM credit_balances WHERE user_id = ?').get(opts.userId)?.balance ?? 0)
   const balance = current + opts.amount
   if (balance < 0) return 'insufficient_credits'
-  if (balance > MAX_CREDIT_BALANCE) return 'credit_limit_exceeded'
+  if (balance > MAX_CREDIT_BALANCE && opts.kind !== 'refund') return 'credit_limit_exceeded'
   db.prepare('INSERT INTO credit_balances VALUES (?, ?) ON CONFLICT(user_id) DO UPDATE SET balance = excluded.balance').run(opts.userId, balance)
   db.prepare('INSERT INTO credit_entries (user_id, amount, balance_after, kind, reason, actor_id, request_id, checkin_date, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
     .run(opts.userId, opts.amount, balance, opts.kind, opts.reason, opts.actorId, opts.requestId, opts.checkinDate ?? null, opts.now)

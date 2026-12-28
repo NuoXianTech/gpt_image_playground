@@ -671,7 +671,7 @@ async function requestHybridImage(ctx: RoundContext, call: PreparedToolCall) {
       agent: true,
       onPromptHintsPrepared: (promptHints) => updateTaskInStore(call.taskId, { promptHints }),
       onPartialImage: (partial) => showPartialImage(ctx, call.taskId, partial.image, partial.partialImageIndex ?? partial.requestIndex),
-      ...getTaskQueueCallbacks(call.taskId, request),
+      ...getTaskQueueCallbacks(call.taskId, request, ctx.imageProfile),
     })
     if (signal.aborted) throw createAgentAbortError()
     const image = getHybridAgentImage(result)

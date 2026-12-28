@@ -16,7 +16,7 @@ export function channelRequestBody(profile: ApiProfile, enabled: boolean) {
   return {
     name: profile.name, provider: profile.provider, baseUrl: profile.baseUrl, apiKey: profile.apiKey, enabled,
     settings: {
-      timeout: profile.timeout, apiMode: profile.apiMode, codexCli: profile.codexCli,
+      hideProvider: profile.hideProvider !== false, timeout: profile.timeout, apiMode: profile.apiMode, codexCli: profile.codexCli,
       streamImages: profile.streamImages, streamPartialImages: profile.streamPartialImages, responseFormatB64Json: profile.responseFormatB64Json,
       imageGenerationModel: profile.imageGenerationModel, reasoningEffort: profile.reasoningEffort,
       svgModel: profile.svgModel, svgReasoningEffort: profile.svgReasoningEffort, transparentBackgroundMethod: profile.transparentBackgroundMethod,

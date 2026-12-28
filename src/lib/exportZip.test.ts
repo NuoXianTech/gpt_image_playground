@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { AppSettings, StoredImage, StoredImageThumbnail, TaskParams, TaskRecord } from '../types'
-import { DEFAULT_SETTINGS } from '../store/settingsSchema'
+import { DEFAULT_SETTINGS, normalizeSettings } from '../store/settingsSchema'
 import { buildExportZip, getExportFileEstimatedBytes, getExportZipPlan, readExportZip, readExportZipFileAsDataUrl } from './exportZip'
 import { getDataUrlDecodedByteSize } from '../providers/imagePipeline'
 
@@ -12,6 +12,36 @@ const estimateFromDataUrl = (image: StoredImage, thumbnail?: StoredImageThumbnai
 )
 
 describe('exportZip', () => {
+  it.each([true, false])('只导出个人配置，并回退远程配置引用：隐藏服务商 %s', async (hideProvider) => {
+    const personal = { ...DEFAULT_SETTINGS.profiles[0], id: 'personal', name: '个人配置', apiKey: 'personal-key', model: 'personal-model' }
+    const managed = { ...DEFAULT_SETTINGS.profiles[0], id: 'managed:user:channel', name: '站点配置', provider: 'new-api', serverChannelId: 'channel', hideProvider, model: 'site-model', baseUrl: '', apiKey: '' }
+    const settings = normalizeSettings({ profiles: [managed, personal], activeProfileId: managed.id, agentApiConfigMode: 'hybrid', agentTextProfileId: managed.id, agentImageProfileId: managed.id, language: 'en' })
+    const { bytes } = await buildExportZip({
+      options: { exportConfig: true }, exportedAt: 1700000001000, settings, tasks: [], images: [],
+      thumbnailsByImageId: new Map(), favoriteCollections: [], defaultFavoriteCollectionId: null, agentConversations: [],
+    })
+    const exported = (await readExportZip(bytes)).manifest.settings!
+    expect(exported.profiles).toEqual([settings.profiles[1]])
+    expect(exported).toMatchObject({ activeProfileId: personal.id, agentImageProfileId: personal.id, apiKey: personal.apiKey, model: personal.model, language: 'en' })
+    expect(exported.agentTextProfileId).not.toBe(managed.id)
+    for (const value of ['managed:user:channel', 'serverChannelId', 'hideProvider', 'new-api', 'site-model']) expect(JSON.stringify(exported)).not.toContain(value)
+    expect(settings.profiles).toHaveLength(2)
+    expect(settings.activeProfileId).toBe(managed.id)
+  })
+
+  it('只有远程配置时，导出不包含网关地址与远程模型的默认个人配置', async () => {
+    const managed = { ...DEFAULT_SETTINGS.profiles[0], id: 'managed:user:channel', provider: 'new-api', serverChannelId: 'channel', hideProvider: true, baseUrl: 'https://site.example/api/generation/channels/channel', apiKey: 'managed', model: 'site-model' }
+    const settings = normalizeSettings({ profiles: [managed], activeProfileId: managed.id })
+    const { bytes } = await buildExportZip({
+      options: { exportConfig: true }, exportedAt: 1700000001000, settings, tasks: [], images: [],
+      thumbnailsByImageId: new Map(), favoriteCollections: [], defaultFavoriteCollectionId: null, agentConversations: [],
+    })
+    const exported = (await readExportZip(bytes)).manifest.settings!
+    expect(exported.profiles).toEqual(DEFAULT_SETTINGS.profiles)
+    expect(exported.activeProfileId).toBe(DEFAULT_SETTINGS.activeProfileId)
+    for (const value of ['managed', 'serverChannelId', 'hideProvider', 'site.example', 'new-api', 'site-model']) expect(JSON.stringify(exported)).not.toContain(value)
+  })
+
   it('omits empty customProviders in backup settings and retains non-empty providers', async () => {
     const opts = {
       options: { exportConfig: true },

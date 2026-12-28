@@ -12,7 +12,7 @@ import { openDatabase } from './database'
 import { readCreditAccount } from './credits'
 
 const ORIGIN = 'http://localhost:3000'
-const settings = { name: 'Site', allowRegistration: true, requireEmailVerification: false, dailyCredits: 10, smtp: { host: '', port: 587, secure: false, username: '', from: '' } }
+const settings = { name: 'Site', allowRegistration: true, requireEmailVerification: false, dailyCredits: 10, preferredChannelId: '', smtp: { host: '', port: 587, secure: false, username: '', from: '' } }
 let db: DatabaseSync
 let server: Server
 let base: string

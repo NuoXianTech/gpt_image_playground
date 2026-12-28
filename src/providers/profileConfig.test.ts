@@ -98,11 +98,11 @@ describe('服务商与设置规整', () => {
     expect(config.getApiProfileNameKey(profile)).toBeUndefined()
   })
 
-  it('旧排序中补入 New API，保留用户已有的排序和自定义配置', () => {
+  it('服务商排序补齐可用服务商，保留用户已有顺序', () => {
     const order = ['sb2api-async', 'xai', 'openai', 'google', 'bytedance']
     expect(settings.normalizeSettings({ providerOrder: order }).providerOrder).toEqual([...order, 'new-api'])
     const sorted = ['new-api', ...order]
-    expect(settings.normalizeSettings({ providerOrder: sorted }).providerOrder).toEqual(sorted)
+    expect(settings.normalizeSettings({ providerOrder: sorted }).providerOrder).toEqual([...sorted])
   })
 
   it.each(['gemini-example-image', 'grok-imagine-image', 'seedream-5.5', 'openai/gpt-image-2.6'])('独立 Agent 配置在画廊选中 %s 时保留文本模型', (selectedModel) => {

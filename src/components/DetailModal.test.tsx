@@ -96,6 +96,26 @@ describe('任务详情参数', () => {
     }
   })
 
+  it.each(['zh-CN', 'en'] as const)('内置渠道的图片来源显示渠道与模型，不展示后台服务商：%s', (language) => {
+    try {
+      setLanguage(language)
+      renderTask({ apiProvider: 'bytedance', apiProfileId: 'site', apiServerChannelId: 'channel', apiHideProvider: true, apiProfileName: '网站生图', apiModel: 'seedream-5.5' })
+      const html = renderToStaticMarkup(<DetailModal />)
+      expect(html).toContain('网站生图')
+      expect(html).toContain('seedream-5.5')
+      expect(html).not.toContain(language === 'zh-CN' ? '字节跳动' : 'ByteDance')
+      expect(html).toContain('<span class="font-medium text-fg-body">网站生图</span>')
+      expect(html).toContain('<span class="text-fg-faint"> · seedream-5.5</span>')
+      renderTask({ apiProvider: 'bytedance', apiServerChannelId: 'channel', apiHideProvider: false, apiProfileName: '网站生图', apiModel: 'seedream-5.5' })
+      expect(renderToStaticMarkup(<DetailModal />)).toContain(language === 'zh-CN' ? '字节跳动' : 'ByteDance')
+      renderTask({ apiProvider: 'bytedance', apiProfileId: 'site', apiServerChannelId: 'channel', apiHideProvider: true, apiModel: 'seedream-5.5' })
+      const card = renderToStaticMarkup(<TaskCard task={useStore.getState().tasks[0]} onReuse={vi.fn()} onEditOutputs={vi.fn()} onDelete={vi.fn()} onClick={vi.fn()} />)
+      expect(card).not.toContain('bytedance')
+    } finally {
+      setLanguage('zh-CN')
+    }
+  })
+
   it.each(['example', '生成图像：\nexample\n请使用 google:search 搜索相关信息。'])('附加提示词不导致原文被标记为 API 改写：%s', (revisedPrompt) => {
     renderTask({
       sourceMode: 'agent', apiProvider: 'google', apiModel: 'gemini-nano-banana-2.1',

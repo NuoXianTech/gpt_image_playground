@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { BUILT_IN_PROVIDER_IDS, createDefaultOpenAIProfile, normalizeApiProfile } from '../providers/profileConfig'
+import { BUILT_IN_PROVIDER_IDS, createDefaultOpenAIProfile, normalizeApiProfile, switchApiProfileProvider } from '../providers/profileConfig'
 import { DEFAULT_SETTINGS, normalizeSettings } from '../store/settingsSchema'
 import { importCustomProviderSettingsFromJson } from '../providers/presetMerge'
 import { setLanguage } from './i18n'

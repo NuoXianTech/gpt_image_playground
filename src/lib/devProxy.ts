@@ -27,6 +27,7 @@ export function normalizeNewApiBaseUrl(baseUrl: string): string {
 export function buildProfileApiUrl(
   profile: Pick<ApiProfile, 'provider' | 'baseUrl'>, path: string, proxy: DevProxyConfig | null, useProxy: boolean, version = 'v1',
 ) {
+  if (/^https?:\/\/[^/]+\/api\/generation\/channels\/[^/]+\/?$/.test(profile.baseUrl)) return buildDirectApiUrl(profile.baseUrl, path, version)
   if (profile.provider !== 'new-api') return buildApiUrl(profile.baseUrl, path, proxy, useProxy, version)
   const base = useProxy ? `${proxy?.prefix ?? DEFAULT_PROXY_PREFIX}/new-api/${version}` : `${getNewApiProxyRoot(profile.baseUrl)}/${version}`
   return `${base}/${path.replace(/^\/+/, '')}`

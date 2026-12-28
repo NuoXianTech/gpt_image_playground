@@ -5,6 +5,7 @@ import { t } from '../i18n'
 import { bytesToDataUrl, dataUrlToBytes } from './dataUrl'
 import { getNumberedFileNameBase, sanitizeFileNamePart } from './exportFileName'
 import { addTaskReferencedImageIds, getTaskImageIdsByRole, TASK_IMAGE_ROLES, type TaskImageRole } from './imageReferences'
+import { getTransferSettings } from './settingsTransfer'
 
 type ZipFiles = Record<string, Uint8Array | [Uint8Array, { mtime: Date; level?: 0 }]>
 
@@ -65,8 +66,9 @@ export interface ExportZipPlanPart {
 }
 
 function getExportSettings(settings: AppSettings): NonNullable<ExportData['settings']> {
-  if (settings.customProviders.length) return settings
-  const { customProviders, ...rest } = settings
+  const exported = getTransferSettings(settings)
+  if (exported.customProviders.length) return exported
+  const { customProviders, ...rest } = exported
   return rest
 }
 

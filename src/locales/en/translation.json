@@ -1,4 +1,13 @@
 {
+  "serverGeneration": {
+    "recovering": "Reconnecting; the server is still processing the task",
+    "siteTask": "Site task",
+    "reconciliation": "Generation reconciliation",
+    "reconciliationHint": "Check the provider’s task records before confirming the charge or refunding credits. Only requests with unconfirmed results appear here.",
+    "confirmCharge": "Confirm charge",
+    "refund": "Refund credits",
+    "channelUnavailable": "This configuration is unavailable. Select another configuration"
+  },
   "credits": {
     "title": "Credits",
     "balance": "Credit balance",
@@ -18,11 +27,15 @@
     "checkin": "Daily check-in",
     "checkedIn": "Checked in today",
     "checkinHint": "Check in daily for {{amount}} credits; resets at 00:00 Beijing time (UTC+8)",
-    "checkinDisabled": "Daily check-in is disabled",
     "checkinSuccess": "Checked in and received {{amount}} credits",
     "types": {
+      "income": "Income",
+      "expense": "Expense"
+    },
+    "reasons": {
       "checkin": "Daily check-in",
-      "adjustment": "Admin adjustment"
+      "generation": "Generation · {{detail}}",
+      "refund": "Generation refund · {{detail}}"
     }
   },
   "admin": {
@@ -66,6 +79,13 @@
       "disabled": "Disabled"
     },
     "actions": {
+      "generation_unconfirmed": "Generation result unconfirmed",
+      "generation_resolve_charge": "Confirm generation charge",
+      "generation_resolve_refund": "Refund generation after reconciliation",
+      "generation_submit": "Submit generation",
+      "generation_completed": "Generation completed",
+      "generation_failed": "Generation failed",
+      "credit_refund": "Refund generation credits",
       "credit_checkin": "Daily check-in",
       "credit_adjustment": "Adjusted user credits",
       "credit_settings": "Changed check-in credits",
@@ -88,11 +108,18 @@
       "model_create": "Create model",
       "model_update": "Update model",
       "model_delete": "Delete model",
-      "channel_create": "Create channel",
-      "channel_update": "Update channel",
-      "channel_delete": "Delete channel"
+      "channel_create": "Create configuration",
+      "channel_update": "Update configuration",
+      "channel_delete": "Delete configuration"
     },
     "errors": {
+      "generation_unconfirmed": "The result is unconfirmed. Credits are held; contact an administrator.",
+      "generation_pending_limit": "Too many pending tasks. Wait for completion or contact an administrator.",
+      "generation_result_unavailable": "An administrator confirmed the charge, but the image result is unavailable. Contact an administrator.",
+      "generation_unavailable": "This configuration or model is disabled. Select another model",
+      "generation_pending": "This generation is being processed. Check again later",
+      "generation_failed": "Generation failed. Credits have been refunded; try again later",
+      "generation_result_expired": "This request is complete and its result cache has expired. Check your history",
       "already_checked_in": "Already checked in today; come back tomorrow",
       "checkin_disabled": "Daily check-in is disabled",
       "insufficient_credits": "Insufficient credits; check the deduction amount",
@@ -116,51 +143,31 @@
       "last_admin": "Keep at least one active administrator",
       "cannot_modify_self": "You can only edit your own display name",
       "not_found": "Record not found",
-      "duplicate_model": "This model ID already exists in the channel",
-      "model_list_failed": "Unable to fetch models. Check the channel URL, API key, and network.",
-      "model_group_changed": "The model channels have changed. Close this dialog, refresh, and try again"
+      "duplicate_model": "This model ID already exists in the configuration",
+      "model_list_failed": "Could not fetch models. Check the configuration URL, key and network, then try again"
     },
     "settings": "Site settings",
     "announcements": "Announcements",
-    "models": "Models",
-    "channels": "Channels",
+    "channels": "Configuration management",
     "model": {
-      "create": "New model",
-      "edit": "Edit model",
-      "modelId": "Model ID",
-      "modelIdHint": "Enter the model ID used by the channel. The display name can differ from the model ID.",
-      "creditsPerImage": "Credits per image",
-      "description": "Matching model IDs appear once. Set default credits or a separate price for each channel.",
-      "delete": "Delete model",
-      "deleteConfirm": "Delete model “{{name}}” from all channels? This cannot be undone.",
-      "channel": "Channel",
-      "uniformCredits": "Default credits",
-      "channelPricing": "Channel credits",
-      "applyUniform": "Use default credits for all",
-      "uniformHint": "Channels without custom credits use the default price. Set a separate price per image for individual channels.",
-      "customCredits": "Custom credits",
-      "customCreditsFor": "Custom credits for {{name}}",
-      "creditsFor": "Credits per image for {{name}}",
-      "enabledFor": "Enable {{name}}",
-      "fetchChannel": "Channel to fetch models from",
-      "partiallyEnabled": "Partially enabled"
+      "creditsPerImage": "Credits per image"
     },
     "channel": {
-      "create": "New channel",
-      "edit": "Edit channel",
-      "provider": "Provider type",
-      "models": "Channel models",
+      "create": "Add configuration",
+      "edit": "Edit configuration",
+      "models": "Models",
       "keySaved": "Configured; leave blank to keep the key",
-      "keySet": "Configured",
       "keyEmpty": "Not configured",
       "clearKey": "Clear the saved key",
-      "keyRequired": "An API Key is required to enable a channel",
+      "keyRequired": "An API key is required to enable this configuration",
       "invalidBaseUrl": "Enter a complete HTTP or HTTPS URL without credentials, query parameters, or a fragment",
-      "description": "Configure channel connections, provider options, and model credits. Fetch models directly from the channel.",
-      "delete": "Delete channel",
-      "deleteConfirm": "Delete channel “{{name}}” and its model configurations? This cannot be undone.",
+      "description": "Manage connections, provider options and model prices. Enabled configurations appear in users’ API configurations",
+      "delete": "Delete configuration",
+      "deleteConfirm": "Delete configuration “{{name}}” and its models? This cannot be undone.",
       "modelPricing": "Model credits",
-      "modelPricingHint": "Set a display name, credits, and availability for each model ID above. Removing an ID deletes that model's configuration in this channel."
+      "modelPricingHint": "Set the display name, credits and status for each model ID above. Removing an ID deletes its model from this configuration.",
+      "hideProvider": "Hide provider",
+      "hideProviderHint": "Hide the provider name in user configurations, the model list and image sources."
     },
     "announcement": {
       "create": "New announcement",
@@ -216,6 +223,8 @@
       "selfHint": "You can only edit your own display name."
     },
     "site": {
+      "preferredConfiguration": "Preferred configuration",
+      "autoConfiguration": "First available configuration",
       "name": "Site name",
       "allowRegistration": "Allow registration",
       "smtp": "Email configuration",
@@ -381,6 +390,9 @@
     "next": "Next"
   },
   "apiProfileList": {
+    "siteConfiguration": "Site config",
+    "siteConfigurationHint": "Managed by the site administrator",
+    "restoreSiteDefaults": "Restore site defaults",
     "copiedProfileName": "{{name}} (Copy)",
     "copyImportUrl": "Copy import URL",
     "copyImportUrlFor": "Copy import URL for “{{activeProfileName}}”",
@@ -1391,6 +1403,8 @@
     "theseModelsAreUnsupportedInTheCurrent": "These models are unsupported in the current configuration. Remove them before saving."
   },
   "modelPicker": {
+    "creditsPerImage_one": "{{count}} credit/image",
+    "creditsPerImage_other": "{{count}} credits/image",
     "addOtherProfilesToThisListIn": "Add other configurations to this list in Settings",
     "model": "Model {{value}}"
   },

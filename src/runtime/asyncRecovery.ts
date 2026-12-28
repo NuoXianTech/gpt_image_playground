@@ -1,11 +1,16 @@
 import type { ApiProfile, TaskRecord } from '../types'
-import { findProviderAdapter, pollProviderAsyncJob } from '../providers/registry'
+import { callImageApi, findProviderAdapter, pollProviderAsyncJob } from '../providers/registry'
 import { getHybridAgentImage } from '../lib/agentApi'
 import type { CallApiOptions, CallApiResult } from '../providers/imagePipeline'
 import { resolveCustomProviderModel } from '../domain/image'
-import { createTaskDonePatch, createTaskErrorPatch, getRecoverableTaskJob, getTaskAsyncJob } from '../lib/taskState'
+import { createTaskDonePatch, createTaskErrorPatch, getRecoverableTaskJob, getTaskAsyncJob, getTaskRecoveryKind } from '../lib/taskState'
 import { useStore, isAgentTask } from '../store/state'
 import { t } from '../lib/i18n'
+import { useAccount } from '../lib/account'
+import { resolveServerSettings } from '../lib/managedGeneration'
+import { createSettingsForApiProfile } from '../store/settingsSchema'
+import { putTask } from '../store/persistence'
+import { ManagedGenerationPendingError } from '../lib/managedRequest'
 import {
   getTaskApiProfile, updateTaskInStore, isNetworkRecoverableError, deleteUnreferencedImageIds, getRawErrorPayload,
   storeGalleryResult, storeAgentImageResult, showTaskCompletionNotification, showTaskFailureNotification, isTaskHiddenByPrivacyMode,
@@ -22,10 +27,29 @@ export function setAgentRecoveryContinuationHandler(handler: (taskId: string) =>
   continueAgentRound = handler
 }
 
-export function getTaskQueueCallbacks(taskId: string, controller: AbortController): Pick<CallApiOptions, 'onCustomTaskEnqueued'> {
+export function getTaskQueueCallbacks(taskId: string, controller: AbortController, profile?: ApiProfile): Pick<CallApiOptions, 'onCustomTaskEnqueued' | 'managedRequest'> {
   const isCurrent = () => !controller.signal.aborted && taskRequestControllers.get(taskId) === controller
+  const userId = useAccount.getState().session?.user?.id
+  const task = useStore.getState().tasks.find((item) => item.id === taskId)
+  if (profile?.serverChannelId && userId && task && !task.serverJob) updateTaskInStore(taskId, {
+    serverJob: { id: crypto.randomUUID(), userId, profile: { ...profile, apiKey: '', baseUrl: '', apiProxy: false }, requests: [], recoverable: true },
+  })
+  const job = useStore.getState().tasks.find((item) => item.id === taskId)?.serverJob
   return {
+    managedRequest: job ? {
+      id: job.id,
+      userId: job.userId,
+      async beforeSend(requestIndex) {
+        if (!isCurrent() || useAccount.getState().session?.user?.id !== job.userId) throw new DOMException('请求已取消', 'AbortError')
+        const latest = useStore.getState().tasks.find((item) => item.id === taskId)
+        if (!latest?.serverJob || latest.serverJob.id !== job.id) throw new DOMException('请求已取消', 'AbortError')
+        updateTaskInStore(taskId, { serverJob: { ...latest.serverJob, requests: [...new Set([...latest.serverJob.requests, requestIndex])] } })
+        await putTask(useStore.getState().tasks.find((item) => item.id === taskId)!)
+        if (!isCurrent()) throw new DOMException('请求已取消', 'AbortError')
+      },
+    } : undefined,
     onCustomTaskEnqueued(request) {
+      if (job) return
       if (isCurrent()) updateTaskInStore(taskId, {
         asyncJob: { kind: 'custom', jobId: request.taskId, recoverable: false },
       })
@@ -57,7 +81,7 @@ export function stopTaskRequest(taskId: string) {
 export function scheduleTaskRecovery(taskId: string, delayMs = 10_000) {
   if (recoveryTimers.has(taskId)) return
   const task = useStore.getState().tasks.find((item) => item.id === taskId)
-  if (!task || !getRecoverableTaskJob(task)) return
+  if (!task || !getTaskRecoveryKind(task)) return
   recoveryTimers.set(taskId, setTimeout(() => {
     recoveryTimers.delete(taskId)
     void recoverAsyncTask(taskId)
@@ -65,7 +89,12 @@ export function scheduleTaskRecovery(taskId: string, delayMs = 10_000) {
 }
 
 export function pauseTaskForRecovery(task: TaskRecord, err: unknown) {
-  if (task.status !== 'running' || !isNetworkRecoverableError(err)) return false
+  if (task.status !== 'running' || !(err instanceof ManagedGenerationPendingError || isNetworkRecoverableError(err))) return false
+  if (task.serverJob?.recoverable && isCurrentRecovery(task)) {
+    updateTaskInStore(task.id, { status: 'error', error: t('serverGeneration.recovering'), finishedAt: null, elapsed: null })
+    scheduleTaskRecovery(task.id)
+    return true
+  }
   const job = getRecoverableTaskJob(task)
   if (!job || !isCurrentRecovery(task)) return false
   useStore.getState().setTaskStreamPreview(task.id)
@@ -83,14 +112,14 @@ export function pauseTaskForRecovery(task: TaskRecord, err: unknown) {
 function isCurrentRecovery(task: TaskRecord, signal?: AbortSignal) {
   if (signal?.aborted) return false
   const latest = useStore.getState().tasks.find((item) => item.id === task.id)
+  if (task.serverJob) return Boolean(latest?.serverJob?.recoverable && latest.serverJob.id === task.serverJob.id && getTaskRecoveryKind(latest))
   const current = latest && getRecoverableTaskJob(latest)
   const job = getTaskAsyncJob(task)
   return Boolean(current && job && current.jobId === job.jobId)
 }
 
 async function completeRecoveredTask(task: TaskRecord, profile: ApiProfile, result: CallApiResult, signal?: AbortSignal) {
-  const job = getRecoverableTaskJob(task)
-  if (!job || !isCurrentRecovery(task, signal)) return
+  if (!getTaskRecoveryKind(task) || !isCurrentRecovery(task, signal)) return
   const agent = isAgentTask(task)
   let fields: Partial<TaskRecord> & Pick<TaskRecord, 'outputImages'>
   if (agent) {
@@ -113,7 +142,7 @@ async function completeRecoveredTask(task: TaskRecord, profile: ApiProfile, resu
   state.setTaskStreamPreview(task.id)
   void deleteUnreferencedImageIds(partialImageIds)
   if (!isTaskHiddenByPrivacyMode(task)) {
-    const source = t('asyncRecovery.customAsynchronousTask')
+    const source = t(task.serverJob ? 'serverGeneration.siteTask' : 'asyncRecovery.customAsynchronousTask')
     const count = fields.outputImages.length
     const message = fields.remoteOutputs?.length
       ? t('asyncRecovery.imagesGeneratedCouldNotBeDownloaded', { remoteOutputsCount: fields.remoteOutputs.length })
@@ -125,15 +154,32 @@ async function completeRecoveredTask(task: TaskRecord, profile: ApiProfile, resu
 }
 
 async function recoverAsyncTask(taskId: string) {
-  const { settings, tasks } = useStore.getState()
+  const state = useStore.getState()
+  const settings = resolveServerSettings(state.settings)
+  const tasks = state.tasks
   const task = tasks.find((item) => item.id === taskId)
   const job = task && getRecoverableTaskJob(task)
-  if (!task || !job || taskRequestControllers.has(taskId)) return
-  const original = getTaskApiProfile(settings, task)
-  const profile = original && original.provider === task.apiProvider
+  if (!task || !getTaskRecoveryKind(task) || taskRequestControllers.has(taskId)) return
+  if (task.serverJob && useAccount.getState().session?.user?.id !== task.serverJob.userId) { scheduleTaskRecovery(taskId); return }
+  const original = task.apiServerChannelId ? (useAccount.getState().session?.user && task.apiProfileId && task.apiProvider && task.apiModel ? {
+    id: task.apiProfileId,
+    name: task.apiProfileName ?? task.apiModel,
+    provider: task.apiProvider,
+    model: task.apiModel,
+    baseUrl: `${window.location.origin}/api/generation/channels/${encodeURIComponent(task.apiServerChannelId)}`,
+    apiKey: 'managed',
+    timeout: 600,
+    apiMode: 'images' as const,
+    codexCli: false,
+    apiProxy: false,
+    transparentBackgroundMethod: 'api' as const,
+  } : null) : getTaskApiProfile(settings, task)
+  const profile = task.serverJob ? {
+    ...task.serverJob.profile, baseUrl: `${window.location.origin}/api/generation/channels/${encodeURIComponent(task.apiServerChannelId!)}`, apiKey: 'managed',
+  } : original && original.provider === task.apiProvider
     ? { ...original, model: task.apiModel || original.model } : null
   const adapter = profile && findProviderAdapter(settings, profile.provider)
-  if (!profile || !adapter?.pollAsyncJob || (adapter.customProvider && !resolveCustomProviderModel(adapter.customProvider, profile.model).poll)) {
+  if (!profile || (!task.serverJob && (!adapter?.pollAsyncJob || (adapter.customProvider && !resolveCustomProviderModel(adapter.customProvider, profile.model).poll)))) {
     scheduleTaskRecovery(taskId)
     return
   }
@@ -143,10 +189,20 @@ async function recoverAsyncTask(taskId: string) {
   taskRequestControllers.set(taskId, controller)
   pollingTasks.add(taskId)
   try {
-    const result = await pollProviderAsyncJob(settings, profile, job, task.params, controller.signal)
+    const result = task.serverJob ? await callImageApi({
+      settings: createSettingsForApiProfile({ ...settings, profiles: [profile] }, profile),
+      signal: controller.signal,
+      prompt: task.transparentPrompt ?? task.prompt,
+      params: task.params,
+      inputImageDataUrls: [],
+      agent: isAgentTask(task),
+      managedRequest: { id: task.serverJob.id, userId: task.serverJob.userId, recoverOnly: true },
+      onPartialImage: (partial) => useStore.getState().setTaskStreamPreview(task.id, partial.image, partial.requestIndex),
+    }) : await pollProviderAsyncJob(settings, profile, job!, task.params, controller.signal)
     await completeRecoveredTask(task, profile, result, controller.signal)
   } catch (err) {
     if (!isCurrentRecovery(task, controller.signal)) return
+    if (task.serverJob && (err instanceof ManagedGenerationPendingError || isNetworkRecoverableError(err))) { scheduleTaskRecovery(taskId); return }
     // 自定义适配器在轮询内部重试网络错误，返回的失败状态是最终结果。
     const error = err instanceof Error ? err.message : String(err)
     updateTaskInStore(taskId, {

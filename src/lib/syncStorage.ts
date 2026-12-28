@@ -1,3 +1,4 @@
+import { sleep } from './sleep'
 import { t } from '../i18n'
 import { throwIfAborted } from './serverSentEvents'
 
@@ -80,21 +81,6 @@ export function parseXmlDocument(xmlText: string, errorMessage: string): Documen
     throw new SyncStorageError(errorMessage)
   }
   return doc
-}
-
-function sleep(ms: number, signal?: AbortSignal): Promise<void> {
-  if (signal?.aborted) return Promise.reject(signal.reason ?? new DOMException('请求已取消', 'AbortError'))
-  return new Promise((resolve, reject) => {
-    const onAbort = () => {
-      clearTimeout(timer)
-      reject(signal?.reason ?? new DOMException('请求已取消', 'AbortError'))
-    }
-    const timer = setTimeout(() => {
-      signal?.removeEventListener('abort', onAbort)
-      resolve()
-    }, ms)
-    signal?.addEventListener('abort', onAbort, { once: true })
-  })
 }
 
 export async function withSyncRetry<T>(fn: () => Promise<T>, signal?: AbortSignal, maxAttempts = 3): Promise<T> {

@@ -72,6 +72,40 @@ describe('模型列表交互', () => {
     expect(document.activeElement).toBe(trigger)
   })
 
+  it('同名模型分别显示配置价格，零积分也显示，个人配置保留原模型行', () => {
+    setLanguage('zh-CN')
+    act(() => root.render(<ModelPicker value="m1" activeProfileId="a" canSwitchProfile
+      groups={[
+        { profileId: 'a', name: '站点 A', provider: 'openai', providerLabel: '', models: ['m1'], modelCredits: { m1: 0 } },
+        { profileId: 'b', name: '站点 B', provider: 'openai', providerLabel: '', models: ['m1'], modelCredits: { m1: 7 } },
+        { profileId: 'personal', name: '个人配置', provider: 'openai', providerLabel: 'OpenAI', models: ['personal-model'] },
+      ]} onChange={onChange} onOpenSettings={vi.fn()} />))
+    const rows = container.querySelectorAll<HTMLButtonElement>('button.relative')
+    expect(Array.from(rows).map((button) => button.textContent)).toEqual(['m10 积分/张', 'm17 积分/张', 'personal-model'])
+    dispatch(rows[1], 'click')
+    expect(onChange).toHaveBeenCalledWith('b', 'm1')
+    setLanguage('en')
+    act(() => container.querySelector('button')!.click())
+    expect(container.textContent).toContain('7 credits/image')
+  })
+
+  it('隐藏服务商时保留原模型 ID 显示和搜索', () => {
+    act(() => root.render(<ModelPicker value="m2" activeProfileId="b" canSwitchProfile groups={[
+      { profileId: 'b', name: '网站配置', provider: 'openai', providerLabel: '', models: ['m2', 'm3'] },
+    ]} onChange={onChange} onOpenSettings={vi.fn()} />))
+    expect(container.querySelector('button')?.textContent).toContain('m2')
+    expect(container.textContent).not.toContain('OpenAI')
+    const input = container.querySelector('input')!
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'm2')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    expect(container.textContent).not.toContain('m3')
+    const choice = Array.from(container.querySelectorAll('button')).filter((button) => button.textContent === 'm2').pop()!
+    act(() => choice.click())
+    expect(onChange).toHaveBeenCalledWith('b', 'm2')
+  })
+
   it('点击或聚焦禁用项显示模型名和原因，点外部关闭后可再次点击或长按查看', () => {
     const disabled = container.querySelector<HTMLButtonElement>('button[aria-disabled="true"]')!
     const reason = 'm3\n当前配置不支持该模型'

@@ -75,7 +75,7 @@ async function callModelImagesApi(opts: CallApiOptions, profile: ApiProfile, out
   }
 
   const proxyConfig = readClientDevProxyConfig()
-  const { controller, timer: timeoutId, dispose } = createTimedImageRequest(profile.timeout, opts.signal)
+  const { controller, timer: timeoutId, dispose } = createTimedImageRequest(profile.timeout, opts.signal, opts.managedRequest)
   try {
     const path = isEdit && (family === 'grok' || family === 'gemini') ? 'images/edits' : 'images/generations'
     const response = await apiFetch(buildProfileApiUrl(profile, path, proxyConfig, supportsResponsesApi(profile.provider) && shouldUseApiProxy(profile.apiProxy, proxyConfig), apiVersion), {

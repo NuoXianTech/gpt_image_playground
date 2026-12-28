@@ -37,6 +37,7 @@ export function hasSameProfileEndpoint(provider: string, a: string, b: string): 
 
 export function hasSameProfileTarget(profile: ApiProfile, target: Partial<ApiProfile>, source: 'profile' | 'link' = 'profile'): boolean {
   if (target.provider !== undefined && target.provider !== profile.provider) return false
+  if (profile.serverChannelId) return target.serverChannelId === undefined || target.serverChannelId === profile.serverChannelId
   const canProxy = !isBuiltInProvider(profile.provider) || supportsResponsesApi(profile.provider)
   const currentProxy = canProxy && shouldUseApiProxy(profile.apiProxy)
   const nextProxy = canProxy && !(source === 'link' && target.apiProxy === false) && shouldUseApiProxy(target.apiProxy ?? profile.apiProxy)

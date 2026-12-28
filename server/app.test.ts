@@ -433,7 +433,7 @@ describe('普通账号注册', () => {
 
 describe('网站设置与 SMTP 密码', () => {
   const settings = {
-    name: '测试网站', allowRegistration: false, dailyCredits: 10,
+    name: '测试网站', allowRegistration: false, dailyCredits: 10, preferredChannelId: '',
     smtp: { host: 'smtp.example.com', port: 465, secure: true, username: 'mail-user', from: 'mail@example.com', password: 'smtp-test-secret' },
   }
 

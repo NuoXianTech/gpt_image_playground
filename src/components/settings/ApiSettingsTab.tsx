@@ -7,6 +7,7 @@ import { getProfileModelListCheckRole } from '../../lib/modelSupportHelpers'
 import { getPresetProfileDescription, isPresetConfigOnlyEnabled, isPresetProviderDeletionPrevented, isPresetProviderLocked } from '../../lib/presetConfig'
 import { getApiProfileDisplayName } from '../../lib/profileDisplay'
 import { getApiProviderDisplayLabel } from '../../lib/providerDisplay'
+import { useManagedCatalog } from '../../lib/managedGeneration'
 import { applyCustomProviderDeletion } from '../../lib/settingsActions'
 import { DEFAULT_IMAGES_MODEL, DEFAULT_RESPONSES_MODEL, getCustomProviderDefinition, resolveApiProfileModel, shouldReturnBase64, splitModelList, switchApiProfileProvider } from '../../providers/profileConfig'
 import { builtinAdapters } from '../../providers/registry'
@@ -46,6 +47,8 @@ export default function ApiSettingsTab({
   updateActiveProfile, commitSettings, onEditProvider, onOpenModelList, onCopyImportUrl, channel = false, apiKeyPlaceholder,
 }: ApiSettingsTabProps) {
   useLanguage()
+  const isManaged = !channel && Boolean(activeProfile.serverChannelId)
+  useManagedCatalog(!channel)
   const dismissPresetProvider = useStore((s) => s.dismissPresetProvider)
   const setConfirmDialog = useStore((s) => s.setConfirmDialog)
   const showToast = useStore((s) => s.showToast)
@@ -72,16 +75,17 @@ export default function ApiSettingsTab({
   const showStreamingSwitch = hasGeminiStreamModel || hasOpenAiStreamModel
   const showStreamPartialImages = hasOpenAiStreamModel
   // 只有 GPT Image 2.6 及以上通过外部文本模型编写 SVG，才需要填写编写 SVG 的文本模型
-  const showSvgModel = !activeProfile.codexCli && (configuredModels.some(isGptImage26PlusModel)
+  const showSvgModel = !isManaged && !activeProfile.codexCli && (configuredModels.some(isGptImage26PlusModel)
     || isResponsesProfile && isGptImage26PlusModel(activeProfile.imageGenerationModel || DEFAULT_IMAGES_MODEL))
   const removalLocation = t('apiSettingsTab.inTheBrowser')
   const modelFieldLabel = isResponsesProfile && activeProfile.provider !== 'new-api' ? t('apiSettingsTab.textModelId') : t('common.modelId')
 
-  const defaultProviderOrder = [...builtinAdapters.keys(), ...draft.customProviders.map((p) => p.id)]
+  const availableAdapters = Array.from(builtinAdapters.values())
+  const defaultProviderOrder = [...availableAdapters.map((item) => item.id), ...draft.customProviders.map((p) => p.id)]
   const providerOrder = draft.providerOrder || defaultProviderOrder
 
   const unorderedProviderOptions = [
-    ...Array.from(builtinAdapters.values(), (item) => ({
+    ...availableAdapters.map((item) => ({
       label: item.id === 'openai' ? t('apiSettingsTab.openaiCompatibleApi') : getApiProviderDisplayLabel(draft, item.id),
       value: item.id,
       draggable: true,
@@ -195,36 +199,42 @@ export default function ApiSettingsTab({
     })
   }
 
+  const profileHeader = !channel && (
+    <div>
+      <ApiProfileList
+        draft={draft}
+        activeProfile={activeProfile}
+        commitSettings={commitSettings}
+        onCopyImportUrl={onCopyImportUrl!}
+      />
+      {!isManaged && activePresetDescription && (
+        <div data-selectable-text className="mt-2.5 flex items-start gap-3 rounded-xl border border-transparent bg-fill px-3.5 py-3 text-sm leading-relaxed text-fg-secondary">
+          <InfoCircleIcon className="mt-0.5 h-5 w-5 shrink-0 text-blue-500" aria-hidden="true" />
+          <MarkdownRenderer content={activePresetDescription} className="min-w-0 flex-1" />
+        </div>
+      )}
+      {!presetConfigOnly && !activeProfileLocked && (
+        <SettingRow
+          className="mt-4 block"
+          label={t('common.showInTheModelPicker')}
+          control={(
+            <Switch
+              checked={Boolean(activeProfile.showInModelList)}
+              onChange={(checked) => updateActiveProfile({ showInModelList: isManaged ? checked : checked || undefined }, true)}
+              label={t('common.showInTheModelPicker')}
+            />
+          )}
+          description={t('apiSettingsTab.showThisConfigurationAndItsModelsIn')}
+        />
+      )}
+    </div>
+  )
+
+  if (isManaged) return <div className="space-y-4">{profileHeader}</div>
+
   return (
     <div className="space-y-4">
-      {!channel && <div>
-        <ApiProfileList
-          draft={draft}
-          activeProfile={activeProfile}
-          commitSettings={commitSettings}
-          onCopyImportUrl={onCopyImportUrl!}
-        />
-        {activePresetDescription && (
-          <div data-selectable-text className="mt-2.5 flex items-start gap-3 rounded-xl border border-transparent bg-fill px-3.5 py-3 text-sm leading-relaxed text-fg-secondary">
-            <InfoCircleIcon className="mt-0.5 h-5 w-5 shrink-0 text-blue-500" aria-hidden="true" />
-            <MarkdownRenderer content={activePresetDescription} className="min-w-0 flex-1" />
-          </div>
-        )}
-        {!presetConfigOnly && !activeProfileLocked && (
-          <SettingRow
-            className="mt-4 block"
-            label={t('common.showInTheModelPicker')}
-            control={(
-              <Switch
-                checked={Boolean(activeProfile.showInModelList)}
-                onChange={(checked) => updateActiveProfile({ showInModelList: checked || undefined }, true)}
-                label={t('common.showInTheModelPicker')}
-              />
-            )}
-            description={t('apiSettingsTab.showThisConfigurationAndItsModelsIn')}
-          />
-        )}
-      </div>}
+      {profileHeader}
 
       <div className="block">
         <span className="mb-1.5 block text-sm text-fg-secondary">{t('apiSettingsTab.configurationName')}</span>

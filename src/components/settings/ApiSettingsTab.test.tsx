@@ -4,10 +4,12 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, expect, it, vi } from 'vitest'
-import type { ApiMode } from '../../types'
+import type { ApiMode, GenerationChannel } from '../../types'
 import { setLanguage } from '../../lib/i18n'
 import { builtinAdapters } from '../../providers/registry'
 import { useStore } from '../../store'
+import { useAccount } from '../../lib/account'
+import { useManagedGeneration } from '../../lib/managedGeneration'
 import { normalizeSettings } from '../../store/settingsSchema'
 import ConfirmDialog from '../ConfirmDialog'
 import ApiSettingsTab from './ApiSettingsTab'
@@ -39,6 +41,7 @@ it('uses icons and localized labels for English custom provider actions', () => 
     const trigger = Array.from(container.querySelectorAll<HTMLElement>('.cursor-pointer')).find((element) => element.textContent === 'OpenAI-compatible API')!
     act(() => trigger.click())
     const option = container.querySelector('[data-option-value="custom-example"]')!
+    expect(container.querySelector('[data-option-value="server"]')).toBeNull()
     const edit = option.querySelector<HTMLButtonElement>('button[aria-label="Edit"]')!
     const remove = option.querySelector<HTMLButtonElement>('button[aria-label="Delete"]')!
     expect(edit.querySelector('svg')).not.toBeNull()
@@ -55,6 +58,53 @@ it('uses icons and localized labels for English custom provider actions', () => 
     act(() => root.unmount())
     container.remove()
     setLanguage('zh-CN')
+  }
+})
+
+it('后台配置使用原配置下拉框，隐藏连接和参数，配置名称由后台维护', async ({ onTestFinished }) => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  setLanguage('zh-CN')
+  const account = useAccount.getState()
+  const managed = useManagedGeneration.getState()
+  const store = useStore.getState()
+  onTestFinished(() => { useAccount.setState(account, true); useManagedGeneration.setState(managed, true); useStore.setState(store, true) })
+  useAccount.setState({ ready: true, session: { user: { id: 'user', email: 'user@example.com', name: 'User', role: 'user', status: 'active', createdAt: 1 }, csrfToken: 'csrf', bootstrapRequired: false } })
+  const channels: GenerationChannel[] = ['first', 'second'].map((id) => ({ id, name: `配置 ${id}`, provider: 'new-api', settings: { timeout: 600, apiMode: 'images', codexCli: false, transparentBackgroundMethod: 'api' }, models: [{ id, channelId: id, name: 'GPT Image', modelId: 'gpt-image-2.6-example', creditsPerImage: 7, enabled: true }] }))
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json(channels)))
+  const draft = normalizeSettings({ profiles: [{ id: 'managed:user:first', name: '配置 first', provider: 'new-api', hideProvider: true, serverChannelId: 'first', model: 'gpt-image-2.6-example' }], activeProfileId: 'managed:user:first' })
+  const updateActiveProfile = vi.fn()
+  const onOpenModelList = vi.fn()
+  const commitSettings = vi.fn()
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  try {
+    await act(async () => root.render(<ApiSettingsTab
+      draft={draft} activeProfile={draft.profiles[0]} activeProfileLocked={false} adapter={builtinAdapters.get('new-api')!}
+      proxy={{ available: false, locked: false, checked: false }} updateActiveProfile={updateActiveProfile} commitSettings={commitSettings}
+      onEditProvider={vi.fn()} onOpenModelList={onOpenModelList} onCopyImportUrl={vi.fn()}
+    />))
+    expect(container.querySelector('input[aria-label="API URL"]')).toBeNull()
+    expect(container.querySelector('input[type="password"]')).toBeNull()
+    expect(container.querySelector('input[aria-label="SVG 编写模型 ID"]')).toBeNull()
+    expect(container.textContent).toContain('在输入框模型列表中展示')
+    expect(container.querySelector('input[aria-label="配置名称"]')).toBeNull()
+    expect(container.querySelector('textarea')).toBeNull()
+    expect(container.textContent).toContain('站点配置')
+    expect(container.textContent).toContain('开启后，此配置及其模型会出现在首页输入框的模型列表中')
+    expect(container.textContent).not.toContain('获取模型列表')
+    expect(container.textContent).not.toContain('New API')
+    expect(container.querySelector('[data-option-value="server"]')).toBeNull()
+    expect(container.textContent).toContain('当前配置')
+    expect(container.querySelector('button[aria-label="复制配置「配置 first」"]')).toBeNull()
+    act(() => container.querySelector<HTMLButtonElement>('[role="switch"][aria-label="在输入框模型列表中展示"]')!.click())
+    expect(updateActiveProfile).toHaveBeenCalledWith({ showInModelList: false }, true)
+    expect(onOpenModelList).not.toHaveBeenCalled()
+    act(() => container.querySelector<HTMLButtonElement>('button[aria-label="恢复站点默认"]')!.click())
+    expect(commitSettings).toHaveBeenCalledWith(expect.objectContaining({ activeProfileId: 'managed:user:first', profiles: expect.arrayContaining([expect.objectContaining({ id: 'managed:user:first', showInModelList: true }), expect.objectContaining({ id: 'managed:user:second', showInModelList: true })]) }))
+  } finally {
+    act(() => root.unmount())
+    container.remove()
   }
 })
 

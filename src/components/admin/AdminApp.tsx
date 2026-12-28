@@ -5,15 +5,16 @@ import { AdminApiError, adminErrorMessage, adminRequest } from '../../lib/adminA
 import { t, useLanguage } from '../../lib/i18n'
 import { useStore } from '../../store'
 import Button from '../Button'
-import { CollectionManageIcon, DatabaseIcon, HistoryIcon, InfoCircleIcon, LinkIcon, SettingsIcon, SparklesIcon } from '../icons'
+import TabNavigation from '../TabNavigation'
+import { CollectionManageIcon, DatabaseIcon, HistoryIcon, InfoCircleIcon, LinkIcon, SettingsIcon } from '../icons'
 import UserManagement from './UserManagement'
 import SiteSettingsTab from './SiteSettingsTab'
 import AnnouncementManagement from './AnnouncementManagement'
 import GenerationManagement from './GenerationManagement'
 
-type Tab = 'overview' | 'users' | 'logs' | 'settings' | 'announcements' | 'models' | 'channels'
+type Tab = 'overview' | 'users' | 'logs' | 'settings' | 'announcements' | 'channels'
 
-const ACTION_KEYS = { 'admin.create': 'admin_create', 'auth.login': 'auth_login', 'auth.login_failed': 'auth_login_failed', 'auth.logout': 'auth_logout', 'auth.register': 'auth_register', 'auth.email_verified': 'auth_email_verified', 'auth.password_reset': 'auth_password_reset', 'mail.code_sent': 'mail_code_sent', 'mail.test': 'mail_test', 'mail.failed': 'mail_failed', 'user.update': 'user_update', 'user.password_reset': 'user_password_reset', 'site.update': 'site_update', 'announcement.create': 'announcement_create', 'announcement.update': 'announcement_update', 'announcement.delete': 'announcement_delete', 'model.create': 'model_create', 'model.update': 'model_update', 'model.delete': 'model_delete', 'channel.create': 'channel_create', 'channel.update': 'channel_update', 'channel.delete': 'channel_delete', 'credit.checkin': 'credit_checkin', 'credit.adjustment': 'credit_adjustment', 'credit.settings': 'credit_settings' } as const
+const ACTION_KEYS = { 'admin.create': 'admin_create', 'auth.login': 'auth_login', 'auth.login_failed': 'auth_login_failed', 'auth.logout': 'auth_logout', 'auth.register': 'auth_register', 'auth.email_verified': 'auth_email_verified', 'auth.password_reset': 'auth_password_reset', 'mail.code_sent': 'mail_code_sent', 'mail.test': 'mail_test', 'mail.failed': 'mail_failed', 'user.update': 'user_update', 'user.password_reset': 'user_password_reset', 'site.update': 'site_update', 'announcement.create': 'announcement_create', 'announcement.update': 'announcement_update', 'announcement.delete': 'announcement_delete', 'model.create': 'model_create', 'model.update': 'model_update', 'model.delete': 'model_delete', 'channel.create': 'channel_create', 'channel.update': 'channel_update', 'channel.delete': 'channel_delete', 'credit.checkin': 'credit_checkin', 'credit.adjustment': 'credit_adjustment', 'credit.settings': 'credit_settings', 'credit.refund': 'credit_refund', 'generation.submit': 'generation_submit', 'generation.completed': 'generation_completed', 'generation.failed': 'generation_failed', 'generation.unconfirmed': 'generation_unconfirmed', 'generation.resolve.charge': 'generation_resolve_charge', 'generation.resolve.refund': 'generation_resolve_refund' } as const
 
 export default function AdminApp() {
   const language = useLanguage()
@@ -55,7 +56,6 @@ export default function AdminApp() {
   const tabs = [
     { id: 'overview' as const, icon: DatabaseIcon },
     { id: 'users' as const, icon: CollectionManageIcon },
-    { id: 'models' as const, icon: SparklesIcon },
     { id: 'channels' as const, icon: LinkIcon },
     { id: 'logs' as const, icon: HistoryIcon },
     { id: 'settings' as const, icon: SettingsIcon },
@@ -66,11 +66,7 @@ export default function AdminApp() {
   return (
     <main aria-label={t('admin.title')} className="safe-area-x mx-auto max-w-7xl space-y-6 py-6 pb-12" data-selectable-text>
       {session.user.role !== 'admin' ? <p role="alert" className="rounded-2xl bg-fill p-6 text-sm text-fg-secondary">{t('admin.errors.forbidden')}</p> : <>
-        <nav aria-label={t('admin.navigation')} className="flex gap-1 overflow-x-auto rounded-2xl bg-fill p-1 custom-scrollbar">
-          {tabs.map((item) => <button key={item.id} aria-current={tab === item.id ? 'page' : undefined} onClick={() => { setTab(item.id); setPage(1) }} className={`inline-flex shrink-0 items-center gap-2 rounded-xl px-4 py-2.5 text-sm transition-colors ${tab === item.id ? 'raised font-medium text-tone-blue' : 'text-fg-secondary hover:bg-fill-hover'}`}>
-            <item.icon className="h-4 w-4 shrink-0" />{t(`admin.${item.id}`)}
-          </button>)}
-        </nav>
+        <TabNavigation items={tabs.map((item) => ({ id: item.id, label: t(`admin.${item.id}`), icon: <item.icon className="h-4 w-4 shrink-0" /> }))} value={tab} label={t('admin.navigation')} onChange={(value) => { setTab(value); setPage(1) }} />
         <section className="min-w-0 space-y-5">
           <div className="flex items-center justify-between gap-3">
             <h2 className="text-base font-semibold text-fg">{t(`admin.${tab}`)}</h2>
@@ -79,7 +75,7 @@ export default function AdminApp() {
           {tab === 'users' && <UserManagement session={session} refresh={refresh} onSessionChange={setSession} />}
           {tab === 'settings' && <SiteSettingsTab session={session} refresh={refresh} onSessionChange={setSession} />}
           {tab === 'announcements' && <AnnouncementManagement session={session} refresh={refresh} onSessionChange={setSession} />}
-          {(tab === 'models' || tab === 'channels') && <GenerationManagement key={tab} kind={tab} session={session} refresh={refresh} onSessionChange={setSession} />}
+          {tab === 'channels' && <GenerationManagement session={session} refresh={refresh} onSessionChange={setSession} />}
           {loading && (tab === 'overview' || tab === 'logs') ? <p role="status" className="py-16 text-center text-sm text-fg-muted">{t('admin.loading')}</p> : <>
             {tab === 'overview' && overview && <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
               {(['users', 'activeUsers', 'admins', 'logs'] as const).map((key) => <div key={key} className="rounded-2xl bg-fill p-5">

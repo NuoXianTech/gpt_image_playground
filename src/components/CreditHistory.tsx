@@ -4,6 +4,7 @@ import { AdminApiError, adminErrorMessage, adminRequest } from '../lib/adminApi'
 import { t, useLanguage } from '../lib/i18n'
 import { useStore } from '../store'
 import Button from './Button'
+import TruncatedText from './TruncatedText'
 
 export default function CreditHistory({ admin = false, userId, refresh = 0, onSessionChange }: { admin?: boolean; userId?: string; refresh?: number; onSessionChange: (session: AccountSession | null) => void }) {
   const language = useLanguage()
@@ -41,8 +42,8 @@ export default function CreditHistory({ admin = false, userId, refresh = 0, onSe
             {admin && <td className="px-4 py-3">{entry.userEmail}</td>}
             <td className={`px-4 py-3 font-medium tabular-nums ${entry.amount > 0 ? 'text-tone-green' : 'text-fg-body'}`}>{entry.amount > 0 ? '+' : ''}{entry.amount.toLocaleString(language)}</td>
             <td className="px-4 py-3 tabular-nums">{entry.balanceAfter.toLocaleString(language)}</td>
-            <td className="px-4 py-3">{t(`credits.types.${entry.kind}`)}</td>
-            <td className="max-w-xs whitespace-normal break-words px-4 py-3 text-fg-muted">{entry.reason || '—'}</td>
+            <td className="px-4 py-3">{t(entry.amount > 0 ? 'credits.types.income' : 'credits.types.expense')}</td>
+            <td className="px-4 py-3 text-fg-muted"><TruncatedText className="relative block max-w-40 truncate" selectable showOnClick text={entry.kind === 'adjustment' ? entry.reason || '—' : t(`credits.reasons.${entry.kind}`, { detail: entry.reason })} /></td>
             {admin && <td className="px-4 py-3">{entry.actorEmail ?? '—'}</td>}
             <td className="px-4 py-3 text-fg-muted">{new Date(entry.createdAt).toLocaleString(language)}</td>
           </tr>)}</tbody>

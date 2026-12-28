@@ -3,7 +3,7 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { DEFAULT_PARAMS, type TaskRecord } from '../types'
+import { DEFAULT_PARAMS, type GenerationChannel, type TaskRecord } from '../types'
 import { submitTask, useStore } from '../store'
 import { dismissAllTooltips } from '../lib/tooltipDismiss'
 import { createDefaultOpenAIProfile } from '../providers/profileConfig'
@@ -14,6 +14,8 @@ import Lightbox from './Lightbox'
 import ConfirmDialog from './ConfirmDialog'
 import { cacheImage } from '../lib/imageCache'
 import { createMaskPreviewDataUrl } from '../lib/canvasImage'
+import { useAccount } from '../lib/account'
+import { useManagedGeneration } from '../lib/managedGeneration'
 
 vi.mock('../lib/canvasImage', async (importOriginal) => ({
   ...await importOriginal<typeof import('../lib/canvasImage')>(),
@@ -80,6 +82,63 @@ describe('参考图超限提示', () => {
     expect(picker.textContent).toContain('example-model')
     act(() => useStore.getState().setSettings({ showAllProfilesInModelList: false }))
     expect(picker.textContent).not.toContain('example-model')
+  })
+
+  it('后台配置下发到标准配置集合，模型选择遵循原展示开关并隐藏服务商', async ({ onTestFinished }) => {
+    const account = useAccount.getState()
+    const managed = useManagedGeneration.getState()
+    onTestFinished(() => { useAccount.setState(account, true); useManagedGeneration.setState(managed, true) })
+    const channels: GenerationChannel[] = ['first', 'second'].map((id) => ({ id, name: `内置 ${id}`, provider: 'new-api', settings: { timeout: 600, apiMode: 'images', codexCli: false, transparentBackgroundMethod: 'api' },
+      models: [{ id, channelId: id, modelId: id === 'first' ? 'gpt-image-2.6-sunburst' : 'gpt-image-2.5', name: `官方 ${id}`, creditsPerImage: 7, enabled: true }] }))
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json(channels)))
+    await act(async () => {
+      useAccount.setState({ ready: true, session: { user: { id: 'member', email: 'member@example.com', name: '用户', role: 'user', status: 'active', createdAt: 1 }, csrfToken: 'csrf', bootstrapRequired: false } })
+      useStore.getState().setSettings({ profiles: [profile, { ...profile, id: 'personal', name: '个人配置', model: 'personal-model', showInModelList: true }, { ...profile, id: 'hidden', name: '隐藏配置', model: 'hidden-model' }] })
+    })
+    const picker = container.querySelector('[data-model-picker]')!
+    expect(useStore.getState().settings.activeProfileId).toBe('managed:member:first')
+    expect(useStore.getState().settings.profiles.slice(0, 2).every((item) => item.showInModelList)).toBe(true)
+    act(() => useStore.getState().setSettings({
+      profiles: [...useStore.getState().settings.profiles.filter((item) => !item.serverChannelId), ...useStore.getState().settings.profiles.filter((item) => item.serverChannelId).map((item) => ({ ...item, showInModelList: false }))],
+      activeProfileId: profile.id,
+    }))
+    act(() => picker.querySelector('button')!.click())
+    const models = () => Array.from(picker.querySelectorAll<HTMLButtonElement>('button.relative')).map((button) => button.firstElementChild?.textContent)
+    expect(models()).toEqual(['xai/grok-imagine-image', 'personal-model'])
+    const saved = useStore.getState().settings.profiles.filter((item) => !item.serverChannelId)
+    expect(useStore.getState().settings.profiles).toHaveLength(saved.length + 2)
+    act(() => useStore.getState().setSettings({ profiles: useStore.getState().settings.profiles.map((item) => item.serverChannelId === 'first' ? { ...item, showInModelList: true } : item) }))
+    const expected = ['xai/grok-imagine-image', 'personal-model', 'gpt-image-2.6-sunburst']
+    expect(models()).toEqual(expected)
+    expect(picker.textContent).toContain('7 积分/张')
+    expect(picker.textContent).not.toContain('New API')
+    expect(picker.textContent).not.toContain('hidden-model')
+    expect(picker.textContent).not.toContain('官方 second')
+    act(() => useStore.getState().setSettings({ showAllProfilesInModelList: true }))
+    expect(models()).toEqual([...expected.slice(0, 2), 'hidden-model', expected[2], 'gpt-image-2.5'])
+    act(() => useStore.getState().setSettings({ showAllProfilesInModelList: false }))
+    act(() => Array.from(picker.querySelectorAll<HTMLButtonElement>('button.relative')).find((button) => button.firstElementChild?.textContent === expected[2])!.click())
+    expect(useStore.getState().settings.activeProfileId).toBe('managed:member:first')
+    expect(useStore.getState().settings.profiles.slice(0, saved.length)).toEqual(saved)
+    expect(useStore.getState().settings.profiles.find((item) => item.id === 'managed:member:first')).toMatchObject({ provider: 'new-api', serverChannelId: 'first', baseUrl: '', apiKey: '', selectedModel: 'gpt-image-2.6-sunburst' })
+    act(() => picker.querySelector('button')!.click())
+    expect(models()).toEqual([expected[2], expected[1]])
+    expect(picker.textContent).not.toContain('内置模型')
+    expect(picker.textContent).not.toContain('个人模型')
+    expect(picker.querySelectorAll('button.relative svg')).toHaveLength(0)
+    act(() => useStore.getState().setSettings({ profiles: useStore.getState().settings.profiles.map((item) => ({ ...item, showInModelList: item.id === 'managed:member:second' })) }))
+    expect(models()).toEqual([expected[2], 'gpt-image-2.5'])
+    act(() => Array.from(picker.querySelectorAll<HTMLButtonElement>('button.relative')).find((button) => button.firstElementChild?.textContent === 'gpt-image-2.5')!.click())
+    expect(useStore.getState().settings.activeProfileId).toBe('managed:member:second')
+    act(() => picker.querySelector('button')!.click())
+    expect(models()).toEqual(['gpt-image-2.5'])
+    act(() => useStore.getState().setSettings({ profiles: useStore.getState().settings.profiles.map((item) => ({ ...item, showInModelList: item.id === 'personal' })) }))
+    expect(models()).toEqual(['gpt-image-2.5', expected[1]])
+    act(() => Array.from(picker.querySelectorAll<HTMLButtonElement>('button.relative')).find((button) => button.textContent === 'personal-model')!.click())
+    expect(useStore.getState().settings.activeProfileId).toBe('personal')
+    expect(picker.querySelector('button svg[aria-label="个人模型"]')).toBeNull()
+    act(() => picker.querySelector('button')!.click())
+    expect(models()).toEqual([expected[1]])
   })
 
   it('按单项声明在 Grok 面板显示水印和图片搜索', ({ onTestFinished }) => {

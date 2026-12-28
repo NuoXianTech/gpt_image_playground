@@ -23,7 +23,7 @@ export type AdminOverview = {
 export type AuditEntry = {
   id: number
   actorEmail: string | null
-  action: 'admin.create' | 'auth.login' | 'auth.login_failed' | 'auth.logout' | 'auth.register' | 'auth.email_verified' | 'auth.password_reset' | 'mail.code_sent' | 'mail.test' | 'mail.failed' | 'user.update' | 'user.password_reset' | 'site.update' | 'announcement.create' | 'announcement.update' | 'announcement.delete' | 'model.create' | 'model.update' | 'model.delete' | 'channel.create' | 'channel.update' | 'channel.delete' | 'credit.checkin' | 'credit.adjustment' | 'credit.settings'
+  action: 'admin.create' | 'auth.login' | 'auth.login_failed' | 'auth.logout' | 'auth.register' | 'auth.email_verified' | 'auth.password_reset' | 'mail.code_sent' | 'mail.test' | 'mail.failed' | 'user.update' | 'user.password_reset' | 'site.update' | 'announcement.create' | 'announcement.update' | 'announcement.delete' | 'model.create' | 'model.update' | 'model.delete' | 'channel.create' | 'channel.update' | 'channel.delete' | 'credit.checkin' | 'credit.adjustment' | 'credit.settings' | 'credit.refund' | 'generation.submit' | 'generation.completed' | 'generation.failed'
   ip: string
   createdAt: number
   target: string | null
@@ -50,6 +50,8 @@ export type ManagedAnnouncement = {
 
 export type SiteSettings = PublicSiteSettings & {
   dailyCredits: number
+  preferredChannelId: string
+  availableConfigurations: Array<{ id: string; name: string }>
   smtp: {
     host: string
     port: number
@@ -86,7 +88,7 @@ export type CreditEntry = {
   userId: string
   amount: number
   balanceAfter: number
-  kind: 'checkin' | 'adjustment'
+  kind: 'checkin' | 'adjustment' | 'generation' | 'refund'
   reason: string
   createdAt: number
   userEmail?: string
@@ -113,6 +115,7 @@ export type ManagedChannel = {
 }
 
 export type ChannelSettings = {
+  hideProvider?: boolean
   timeout: number
   apiMode: 'images' | 'responses'
   codexCli: boolean
@@ -129,16 +132,14 @@ export type ChannelSettings = {
 export type GenerationConfig = {
   models: ManagedModel[]
   channels: ManagedChannel[]
-  modelDefaults: Record<string, ManagedModelDefault>
 }
 
-export type ManagedModelDefault = {
-  name: string
-  creditsPerImage: number
-  channelCredits: Record<string, number>
-}
+export type GenerationChannel = Pick<ManagedChannel, 'id' | 'name' | 'provider' | 'settings'> & { models: ManagedModel[] }
 
-export type ManagedModelGroup = ManagedModelDefault & {
-  modelId: string
-  models: ManagedModel[]
+export type GenerationRequestInput = {
+  requestId: string
+  path: string
+  method: 'GET' | 'POST'
+  body?: Record<string, unknown>
+  files?: Array<{ field: string; name: string; type: string; data: string }>
 }

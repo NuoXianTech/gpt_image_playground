@@ -14,6 +14,7 @@ import { payloadToDataUrl } from '../lib/dataUrl'
 import { readLocalImageBytes } from '../lib/exportImages'
 import { cacheImage } from '../lib/imageCache'
 import { t } from '../lib/i18n'
+import { getTransferSettings } from '../lib/settingsTransfer'
 import { collectReferencedImageIds } from '../lib/imageReferences'
 import {
   getPresetConfig,
@@ -123,6 +124,7 @@ function sanitizeRemoteProfilesMap(
   if (!raw) return {}
   const out: Record<string, SyncEntityRecord<ApiProfile>> = {}
   for (const [id, rec] of Object.entries(raw)) {
+    if (id.startsWith('managed:') || rec.value?.serverChannelId) continue
     out[id] = rec.value ? { ...rec, value: stripProfileDefaultFlag(rec.value) } : rec
   }
   return out
@@ -451,6 +453,7 @@ export function reconcileSettingsDomain({
   bumpHlc: () => string
 }): SettingsDomainReconcileResult {
   const currentSettings = normalizeSettings(rawSettings)
+  const transferSettings = getTransferSettings(currentSettings)
   const presetConfig = getPresetConfig()
   const presetProfileIds = getPresetProfileIds()
   const deletionPrevented = isPresetConfigDeletionPrevented()
@@ -470,7 +473,7 @@ export function reconcileSettingsDomain({
   }
 
   const isFirstSettingsSync = Object.keys(localSync.baseline.profiles).length === 0
-  const localProfiles = Object.fromEntries(currentSettings.profiles
+  const localProfiles = Object.fromEntries(transferSettings.profiles
     .filter((p) => {
       // 已同步的配置即使为空，也可能是用户主动清空了密钥。
       const entry = localSync.baseline.profiles[p.id]
@@ -478,7 +481,7 @@ export function reconcileSettingsDomain({
     })
     .map((p) => [p.id, stripProfileDefaultFlag(p)]))
   const localProviders = Object.fromEntries(currentSettings.customProviders.map((p) => [p.id, p]))
-  const localPrefs = extractSyncSettingsPreferences(currentSettings)
+  const localPrefs = extractSyncSettingsPreferences(transferSettings)
 
   const profileRes = reconcileEntityMap('profiles', localProfiles, remoteProfiles, localSync, bumpHlc)
   const providerRes = reconcileEntityMap('customProviders', localProviders, remoteProviders, localSync, bumpHlc)
@@ -515,14 +518,23 @@ export function reconcileSettingsDomain({
   }
 
   const nextProfiles = applyProfileOrder(Object.values(sanitizedProfilesMap), prefsRes.value.profileOrder)
+  const remaining = nextProfiles.length ? [...nextProfiles] : [createDefaultOpenAIProfile()]
+  const profiles = currentSettings.profiles.flatMap((profile) => {
+    if (profile.serverChannelId) return [profile]
+    const next = remaining.shift()
+    return next ? [next] : []
+  })
+  profiles.push(...remaining)
   const settingsUpdated = profileRes.changed || providerRes.changed || prefsRes.changed || presetRefreshed
   const mergedSettings = settingsUpdated
     ? normalizeSettings({
       ...currentSettings,
       ...prefsRes.value,
       customProviders: nextProviders,
-      // 空数组会触发旧版配置迁移，沿用已删配置的顶层地址和密钥。
-      profiles: nextProfiles.length ? nextProfiles : [createDefaultOpenAIProfile()],
+      profiles,
+      ...Object.fromEntries((['activeProfileId', 'agentTextProfileId', 'agentImageProfileId'] as const)
+        .filter((key) => currentSettings.profiles.some((profile) => profile.serverChannelId && profile.id === currentSettings[key]))
+        .map((key) => [key, currentSettings[key]])),
       ...pickSettingFields(currentSettings, LOCAL_ONLY_SETTING_KEYS),
     })
     : null
@@ -576,6 +588,7 @@ export function applySyncedSettingsAndCalibrateBaseline(
 
   const calibratedProfiles = { ...baseline.profiles }
   for (const profile of settled.profiles) {
+    if (profile.serverChannelId) continue
     const existing = calibratedProfiles[profile.id]
     if (existing && !existing.deleted) {
       calibratedProfiles[profile.id] = { hlc: existing.hlc, hash: hashEntity(stripProfileDefaultFlag(profile)) }
@@ -593,7 +606,7 @@ export function applySyncedSettingsAndCalibrateBaseline(
     profiles: calibratedProfiles,
     customProviders: calibratedProviders,
     settingsPrefs: baseline.settingsPrefs
-      ? { ...baseline.settingsPrefs, hash: hashEntity(extractSyncSettingsPreferences(settled)) }
+      ? { ...baseline.settingsPrefs, hash: hashEntity(extractSyncSettingsPreferences(getTransferSettings(settled))) }
       : undefined,
   }
 }

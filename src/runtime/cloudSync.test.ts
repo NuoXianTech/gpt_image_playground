@@ -11,7 +11,7 @@ import { getLanguage, getLanguageMode, setLanguageMode } from '../lib/i18n'
 import { gunzipJson, gzipJson, hashConversationContent, hashEntity, nextHlc, type SyncDeltaFile, type SyncSnapshotFile } from '../lib/syncModel'
 import { loadLocalSyncState, recordSyncDeletion, refreshSyncStatusFromStorage, resetLocalSyncBaseline, saveLocalSyncState, useSyncStatus } from '../lib/syncStateStorage'
 import type { SyncStorage } from '../lib/syncStorage'
-import { DEFAULT_SETTINGS, SYNC_PREFERENCE_SETTING_KEYS } from '../store/settingsSchema'
+import { DEFAULT_SETTINGS, normalizeSettings, SYNC_PREFERENCE_SETTING_KEYS } from '../store/settingsSchema'
 import { useStore } from '../store/state'
 
 const mockDb = vi.hoisted(() => ({
@@ -175,6 +175,41 @@ describe('cloudSync end-to-end incremental sync', () => {
   afterEach(() => {
     setPresetConfig(null)
     vi.clearAllMocks()
+  })
+
+  it('同步个人配置，保留各端远程配置及其选中状态，远程偏好变更不上传', async () => {
+    const remote = createMemoryStorage()
+    const config = { ...TEST_SYNC_CONFIG, syncTasks: false, syncSettings: true }
+    const first = { ...DEFAULT_SETTINGS.profiles[0], id: 'personal-1', name: '个人一', apiKey: 'first-key' }
+    const second = { ...first, id: 'personal-2', name: '个人二', apiKey: 'second-key' }
+    const managed = { ...first, id: 'managed:user:channel', name: '站点配置', provider: 'new-api', serverChannelId: 'channel', hideProvider: true, baseUrl: '', apiKey: '', showInModelList: false }
+    const settings = normalizeSettings({ profiles: [second, managed, first], activeProfileId: managed.id, agentApiConfigMode: 'hybrid', agentImageProfileId: managed.id, colorMode: 'dark' })
+    useStore.setState({ settings })
+    expect((await syncCloudData({ reason: 'manual', configOverride: config, storageOverride: remote })).synced).toBe(true)
+    const uploaded = await uploadedProfiles(remote)
+    expect(uploaded.map((profile) => profile?.id).sort()).toEqual([first.id, second.id])
+    const paths = await remote.list('settings/deltas')
+    for (const path of paths) {
+      const delta = gunzipJson<SyncDeltaFile>(remote.files.get(path)!)
+      expect(delta.changes.settingsPrefs?.value).toMatchObject({ profileOrder: [second.id, first.id], activeProfileId: second.id, agentImageProfileId: second.id })
+      for (const value of ['managed:user:channel', 'serverChannelId', 'hideProvider', 'new-api']) expect(JSON.stringify(delta)).not.toContain(value)
+    }
+    expect(useStore.getState().settings.profiles.map((profile) => profile.id)).toEqual([second.id, managed.id, first.id])
+    expect(useStore.getState().settings).toMatchObject({ activeProfileId: managed.id, agentImageProfileId: managed.id })
+    useStore.getState().setSettings({ profiles: useStore.getState().settings.profiles.map((profile) => profile.serverChannelId ? { ...profile, showInModelList: true, selectedModel: profile.model } : profile) })
+    await syncCloudData({ reason: 'manual', configOverride: config, storageOverride: remote })
+    expect(await remote.list('settings/deltas')).toEqual(paths)
+
+    await resetLocalSyncBaseline({ clearConfig: true })
+    const other = { ...managed, id: 'managed:other:other-channel', name: '另一站点配置', serverChannelId: 'other-channel', hideProvider: false }
+    useStore.setState({ settings: normalizeSettings({ profiles: [other, ...DEFAULT_SETTINGS.profiles], activeProfileId: other.id, agentApiConfigMode: 'hybrid', agentImageProfileId: other.id }) })
+    await syncCloudData({ reason: 'manual', configOverride: config, storageOverride: remote })
+    const downloaded = useStore.getState().settings
+    expect(downloaded.profiles.map((profile) => profile.id)).toEqual([other.id, second.id, first.id])
+    expect(downloaded).toMatchObject({ activeProfileId: other.id, agentImageProfileId: other.id, colorMode: 'dark' })
+    expect(downloaded.profiles[0]).toMatchObject({ serverChannelId: other.serverChannelId, hideProvider: false, showInModelList: false })
+    await syncCloudData({ reason: 'manual', configOverride: config, storageOverride: remote })
+    expect(await remote.list('settings/deltas')).toEqual(paths)
   })
 
   it('merges concurrent tasks across two devices incrementally without overwriting and deduplicates blobs', async () => {

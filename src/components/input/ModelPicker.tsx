@@ -48,7 +48,7 @@ export default function ModelPicker({ value, groups, activeProfileId, canSwitchP
     // 配置名称或服务商命中时列出该配置的全部模型，否则只列命中的模型；分组内不支持的模型排在下方
     return groups.flatMap((group) => {
       const name = group.nameKey ? t(group.nameKey) : group.name
-      const providerLabel = localizeApiProviderLabel(group.provider, group.providerLabel, language)
+      const providerLabel = group.providerLabel ? localizeApiProviderLabel(group.provider, group.providerLabel, language) : ''
       const groupMatched = !keyword || group.name.toLowerCase().includes(keyword) || name.toLowerCase().includes(keyword)
         || group.providerLabel.toLowerCase().includes(keyword) || providerLabel.toLowerCase().includes(keyword)
       const matched = groupMatched ? group.models : group.models.filter((model) => model.toLowerCase().includes(keyword))
@@ -180,12 +180,13 @@ export default function ModelPicker({ value, groups, activeProfileId, canSwitchP
                 <div key={group.profileId}>
                   <div className="flex items-center justify-between gap-2 px-3 pb-0.5 pt-2.5 text-[11px] text-fg-faint">
                     <span className="min-w-0 truncate">{group.name}</span>
-                    <span className="flex-shrink-0">{group.providerLabel}</span>
+                    {group.providerLabel && <span className="flex-shrink-0">{group.providerLabel}</span>}
                   </div>
                   {group.items.map(({ model, unsupportedReason }) => {
                     const current = group.profileId === activeProfileId && model === value
                     const disabled = Boolean(unsupportedReason) && !current
                     const key = `${group.profileId}:${model}`
+                    const credits = group.modelCredits?.[model]
                     return (
                       <button
                         key={key}
@@ -218,7 +219,10 @@ export default function ModelPicker({ value, groups, activeProfileId, canSwitchP
                         }`}
                       >
                         <span className="min-w-0 truncate">{model}</span>
-                        {current && <span className={`h-1.5 w-1.5 flex-shrink-0 rounded-full ${unsupportedReason ? 'bg-fg-faint' : 'bg-blue-500'}`} />}
+                        <span className="flex shrink-0 items-center gap-2">
+                          {credits !== undefined && <span className="text-[11px] text-fg-muted">{t('modelPicker.creditsPerImage', { count: credits })}</span>}
+                          {current && <span className={`h-1.5 w-1.5 flex-shrink-0 rounded-full ${unsupportedReason ? 'bg-fg-faint' : 'bg-blue-500'}`} />}
+                        </span>
                         <ViewportTooltip
                           visible={hoveredModel === key}
                           onDismiss={() => setHoveredModel((current) => current === key ? null : current)}

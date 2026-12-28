@@ -9,6 +9,7 @@ import CreditHistory from '../CreditHistory'
 import { SETTING_INPUT_CLASS } from '../settings/settingFields'
 import CreditAdjustmentModal from './CreditAdjustmentModal'
 import UserEditModal from './UserEditModal'
+import GenerationReconciliation from './GenerationReconciliation'
 
 export default function UserManagement({ session, refresh, onSessionChange }: { session: AccountSession; refresh: number; onSessionChange: (session: AccountSession | null) => void }) {
   const language = useLanguage()
@@ -23,6 +24,7 @@ export default function UserManagement({ session, refresh, onSessionChange }: { 
   const [editing, setEditing] = useState<AccountUser | null>(null)
   const [adjusting, setAdjusting] = useState<CreditUser | null>(null)
   const [history, setHistory] = useState<CreditUser | 'all' | null>(null)
+  const [reconciling, setReconciling] = useState<CreditUser | 'all' | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
 
   useEffect(() => {
@@ -67,6 +69,7 @@ export default function UserManagement({ session, refresh, onSessionChange }: { 
         <input type="search" aria-label={t('admin.user.search')} placeholder={t('admin.user.search')} maxLength={100} value={query} onChange={(event) => setQuery(event.target.value)} className={`${SETTING_INPUT_CLASS} min-w-0 flex-1`} />
         <Button type="submit" disabled={loading} className="shrink-0">{t('admin.user.searchButton')}</Button>
         <Button onClick={() => setHistory('all')} className="shrink-0">{t('credits.allHistory')}</Button>
+        <Button onClick={() => setReconciling('all')} className="shrink-0">{t('serverGeneration.reconciliation')}</Button>
       </form>
       {saved && <p role="status" className="text-sm text-tone-green">{t('admin.saved')}</p>}
       {editing && <UserEditModal key={editing.id} user={editing} session={session} onClose={() => setEditing(null)} onSessionChange={onSessionChange} onSaved={(user) => {
@@ -83,6 +86,9 @@ export default function UserManagement({ session, refresh, onSessionChange }: { 
         <CreditHistory admin userId={history === 'all' ? undefined : history.id} refresh={refresh + revision} onSessionChange={onSessionChange} />
       </AppModal>}
       {loading && <p role="status" className="text-sm text-fg-muted">{t('admin.loading')}</p>}
+      {reconciling && <AppModal title={t('serverGeneration.reconciliation')} description={reconciling === 'all' ? undefined : reconciling.email} onClose={() => setReconciling(null)} className="max-w-4xl">
+        <GenerationReconciliation userId={reconciling === 'all' ? undefined : reconciling.id} session={session} onResolved={() => setRevision((value) => value + 1)} />
+      </AppModal>}
       {data && <>
         <div className="overflow-x-auto rounded-2xl border border-line">
           <table className="w-full whitespace-nowrap text-left text-sm">
@@ -100,6 +106,7 @@ export default function UserManagement({ session, refresh, onSessionChange }: { 
                 <Button variant={user.status === 'active' ? 'danger-soft' : 'secondary'} disabled={busyId !== null || loading || user.id === session.user?.id} aria-label={`${t(user.status === 'active' ? 'admin.user.disable' : 'admin.user.enable')} ${user.email}`} onClick={() => void toggleStatus(user)}>{t(busyId === user.id ? 'admin.saving' : user.status === 'active' ? 'admin.user.disable' : 'admin.user.enable')}</Button>
                 <Button disabled={busyId !== null || loading} onClick={() => setAdjusting(user)}>{t('credits.adjust')}</Button>
                 <Button onClick={() => setHistory(user)}>{t('credits.history')}</Button>
+                <Button onClick={() => setReconciling(user)}>{t('serverGeneration.reconciliation')}</Button>
               </div></td>
             </tr>)}</tbody>
           </table>
