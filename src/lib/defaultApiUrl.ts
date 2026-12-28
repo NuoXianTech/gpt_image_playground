@@ -1,7 +1,7 @@
 import type { ApiProfile, ReasoningEffort } from '../types'
 import { DEFAULT_STREAM_PARTIAL_IMAGES, REASONING_EFFORT_VALUES } from '../types'
 import { supportsResponsesApi } from '../domain/image/modelCatalog'
-import { DEFAULT_FAL_BASE_URL, getNativeImageProvider, getProfileOptions, isBuiltInProvider } from '../providers/providerOptions'
+import { getNativeImageProvider, getProfileOptions, isBuiltInProvider } from '../providers/providerOptions'
 import { buildProfileApiUrl, normalizeBaseUrl, normalizeNewApiBaseUrl, shouldUseApiProxy } from './devProxy'
 
 export function normalizeStreamPartialImages(value: unknown, fallback: number | undefined = DEFAULT_STREAM_PARTIAL_IMAGES): number {
@@ -19,24 +19,11 @@ export function normalizeReasoningEffort(value: unknown, fallback?: ReasoningEff
 
 export function normalizeProfileBaseUrl(provider: string, value: string) {
   if (provider === 'new-api') return normalizeNewApiBaseUrl(value)
-  if (provider === 'fal') return value.trim().replace(/\/+$/, '')
   return normalizeBaseUrl(value, getNativeImageProvider(provider)?.apiVersion ?? 'v1')
 }
 
-export function getFalProxyUrl(baseUrl: string) {
-  const base = normalizeProfileBaseUrl('fal', baseUrl)
-  return base && base !== DEFAULT_FAL_BASE_URL ? base : undefined
-}
-
 function getProfileEndpoint(provider: string, baseUrl: string) {
-  if (provider !== 'fal') {
-    return buildProfileApiUrl({ provider, baseUrl }, 'models', null, false, getNativeImageProvider(provider)?.apiVersion)
-  }
-  const proxy = getFalProxyUrl(baseUrl)
-  if (!proxy) return null
-  const url = new URL(proxy, globalThis.location?.href)
-  url.hash = ''
-  return url.href
+  return buildProfileApiUrl({ provider, baseUrl }, 'models', null, false, getNativeImageProvider(provider)?.apiVersion)
 }
 
 export function hasSameProfileEndpoint(provider: string, a: string, b: string): boolean {

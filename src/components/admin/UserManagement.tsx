@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { AccountSession, AccountUser, AdminPage } from '../../types'
 import { AdminApiError, adminErrorMessage, adminRequest } from '../../lib/adminApi'
 import { t, useLanguage } from '../../lib/i18n'
+import { useStore } from '../../store'
 import Button from '../Button'
 import { SETTING_INPUT_CLASS } from '../settings/settingFields'
 import UserEditModal from './UserEditModal'
@@ -13,7 +14,7 @@ export default function UserManagement({ session, refresh, onSessionChange }: { 
   const [page, setPage] = useState(1)
   const [data, setData] = useState<AdminPage<AccountUser> | null>(null)
   const [loading, setLoading] = useState(false)
-  const [error, setError] = useState('')
+  const showToast = useStore((s) => s.showToast)
   const [saved, setSaved] = useState(false)
   const [revision, setRevision] = useState(0)
   const [editing, setEditing] = useState<AccountUser | null>(null)
@@ -22,24 +23,22 @@ export default function UserManagement({ session, refresh, onSessionChange }: { 
   useEffect(() => {
     const controller = new AbortController()
     setLoading(true)
-    setError('')
     void adminRequest<AdminPage<AccountUser>>(`admin/users?page=${page}&search=${encodeURIComponent(search)}`, { signal: controller.signal })
       .then(setData)
       .catch((err: unknown) => {
         if (controller.signal.aborted) return
         if (err instanceof AdminApiError && err.status === 401) onSessionChange(null)
-        setError(adminErrorMessage(err))
+        showToast(adminErrorMessage(err), 'error')
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false)
       })
     return () => controller.abort()
-  }, [page, search, refresh, revision, onSessionChange])
+  }, [page, search, refresh, revision, onSessionChange, showToast])
 
   const toggleStatus = async (user: AccountUser) => {
     if (busyId || loading || user.id === session.user?.id) return
     setBusyId(user.id)
-    setError('')
     setSaved(false)
     try {
       const updated = await adminRequest<AccountUser>(`admin/users/${encodeURIComponent(user.id)}`, {
@@ -51,7 +50,7 @@ export default function UserManagement({ session, refresh, onSessionChange }: { 
       setRevision((value) => value + 1)
     } catch (err) {
       if (err instanceof AdminApiError && err.status === 401) onSessionChange(null)
-      setError(adminErrorMessage(err))
+      showToast(adminErrorMessage(err), 'error')
     } finally {
       setBusyId(null)
     }
@@ -63,7 +62,6 @@ export default function UserManagement({ session, refresh, onSessionChange }: { 
         <input type="search" aria-label={t('admin.user.search')} placeholder={t('admin.user.search')} maxLength={100} value={query} onChange={(event) => setQuery(event.target.value)} className={`${SETTING_INPUT_CLASS} min-w-0 flex-1`} />
         <Button type="submit" disabled={loading} className="shrink-0">{t('admin.user.searchButton')}</Button>
       </form>
-      {error && <p role="alert" className="rounded-xl bg-tint-red px-4 py-3 text-sm text-tone-red">{error}</p>}
       {saved && <p role="status" className="text-sm text-tone-green">{t('admin.saved')}</p>}
       {editing && <UserEditModal key={editing.id} user={editing} session={session} onClose={() => setEditing(null)} onSessionChange={onSessionChange} onSaved={(user) => {
         if (user.id === session.user?.id) onSessionChange({ ...session, user })
@@ -84,7 +82,7 @@ export default function UserManagement({ session, refresh, onSessionChange }: { 
               <td className="px-4 py-3"><span className={`rounded-lg px-2 py-1 text-xs ${user.status === 'active' ? 'bg-tint-green text-tone-green' : 'bg-fill text-fg-muted'}`}>{t(`admin.statuses.${user.status}`)}</span></td>
               <td className="px-4 py-3 text-fg-muted">{new Date(user.createdAt).toLocaleString(language)}</td>
               <td className="px-4 py-2"><div className="flex items-center gap-2">
-                <Button disabled={busyId !== null || loading} onClick={() => { setEditing(user); setError(''); setSaved(false) }}>{t('admin.user.edit')}</Button>
+                <Button disabled={busyId !== null || loading} onClick={() => { setEditing(user); setSaved(false) }}>{t('admin.user.edit')}</Button>
                 <Button variant={user.status === 'active' ? 'danger-soft' : 'secondary'} disabled={busyId !== null || loading || user.id === session.user?.id} aria-label={`${t(user.status === 'active' ? 'admin.user.disable' : 'admin.user.enable')} ${user.email}`} onClick={() => void toggleStatus(user)}>{t(busyId === user.id ? 'admin.saving' : user.status === 'active' ? 'admin.user.disable' : 'admin.user.enable')}</Button>
               </div></td>
             </tr>)}</tbody>

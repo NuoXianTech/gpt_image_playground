@@ -1,9 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_PARAMS, type CustomProviderDefinition } from '../types'
-import { createDefaultOpenAIProfile, DEFAULT_BASE_URL, DEFAULT_FAL_BASE_URL, DEFAULT_FAL_MODEL_LIST, DEFAULT_IMAGES_MODEL, DEFAULT_RESPONSES_MODEL, NATIVE_IMAGE_PROVIDERS } from './profileConfig'
+import { createDefaultOpenAIProfile, DEFAULT_BASE_URL, DEFAULT_IMAGES_MODEL, DEFAULT_RESPONSES_MODEL, NATIVE_IMAGE_PROVIDERS } from './profileConfig'
 import { OPENAI_IMAGE_TASK_PROVIDER, SUB2API_PROVIDER } from './customProviderSchema'
 import { getProviderAdapter, pollProviderAsyncJob } from './registry'
-import * as fal from './fal'
 
 const profile = createDefaultOpenAIProfile({ baseUrl: 'https://example.test', apiProxy: false })
 const settings = { customProviders: [] }
@@ -24,7 +23,6 @@ describe('内置服务商', () => {
     ['bytedance', NATIVE_IMAGE_PROVIDERS.bytedance.baseUrl, 'v3', NATIVE_IMAGE_PROVIDERS.bytedance.model, false, false, true, true],
     ['new-api', '', 'v1', DEFAULT_IMAGES_MODEL, true, true, true, true],
     ['sb2api-async', DEFAULT_BASE_URL, 'v1', DEFAULT_IMAGES_MODEL, true, false, true, true],
-    ['fal', DEFAULT_FAL_BASE_URL, 'v1', DEFAULT_FAL_MODEL_LIST, false, false, false, true],
   ] as const)('%s 提供对应的默认配置与能力', (id, baseUrl, apiVersion, model, codexCli, apiProxy, b64, asyncRecovery) => {
     const adapter = getProviderAdapter(settings, id)
     expect(adapter).toMatchObject({ id, kind: 'builtin', defaults: { baseUrl, apiVersion } })
@@ -49,10 +47,6 @@ describe('内置服务商', () => {
     expect(getProviderAdapter(settings, 'new-api').features.nativeTransparent('gemini-3.1-flash-image', 'images')).toBe(false)
     expect(getProviderAdapter(settings, 'bytedance').features.nativeTransparent('doubao-seedream-5-5-261028', 'images')).toBe(true)
     expect(getProviderAdapter(settings, 'xai').features.nativeTransparent('grok-imagine-image-2.1', 'images')).toBe(false)
-    expect(getProviderAdapter(settings, 'fal').features.nativeTransparent('google/nano-banana-3', 'images')).toBe(true)
-    expect(getProviderAdapter(settings, 'fal').features.nativeTransparent('google/nano-banana-2.1', 'images')).toBe(false)
-    expect(getProviderAdapter(settings, 'fal').features.nativeTransparent('bytedance/seedream/v6.0/text-to-image', 'images')).toBe(true)
-    expect(getProviderAdapter(settings, 'fal').features.nativeTransparent('xai/grok-imagine-image/v2.1/text-to-image', 'images')).toBe(false)
   })
 
   it.each([
@@ -70,15 +64,6 @@ describe('内置服务商', () => {
     const result = await pollProviderAsyncJob(settings, { ...profile, provider }, job, DEFAULT_PARAMS, signal)
     expect(result.images).toEqual([image])
     expect(fetch).toHaveBeenCalledWith(`https://example.test/${path}/example%2F1`, expect.objectContaining({ method: 'GET', signal }))
-  })
-
-  it('fal.ai 恢复已保存的端点，缺少端点时报告错误', async () => {
-    const poll = vi.spyOn(fal, 'getFalQueuedImageResult').mockResolvedValue({ images: [image] })
-    const config = { ...profile, provider: 'fal' }
-    await expect(pollProviderAsyncJob(settings, config, job, DEFAULT_PARAMS)).rejects.toThrow('端点')
-    const endpoint = 'example/image/edit'
-    await expect(pollProviderAsyncJob(settings, config, { ...job, endpoint }, DEFAULT_PARAMS, signal)).resolves.toEqual({ images: [image] })
-    expect(poll).toHaveBeenCalledExactlyOnceWith(config, endpoint, job.jobId, DEFAULT_PARAMS, signal)
   })
 
   it('Google 不提供异步任务恢复', async () => {

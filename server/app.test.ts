@@ -459,7 +459,7 @@ describe('网站设置与 SMTP 密码', () => {
     expect(encrypted).not.toBe(settings.smtp.password)
     expect(decryptSecret(encrypted, secretKey)).toBe(settings.smtp.password)
     const publicRes = await fetch(`${base}/api/site`)
-    expect(await publicRes.json()).toEqual({ name: settings.name, allowRegistration: false })
+    expect(await publicRes.json()).toEqual({ name: settings.name, allowRegistration: false, emailEnabled: true, requireEmailVerification: false })
     const logs = await fetch(`${base}/api/admin/logs`, { headers })
     const logData = await logs.json()
     expect(logData.items[0]).toMatchObject({ action: 'site.update', target: settings.name })

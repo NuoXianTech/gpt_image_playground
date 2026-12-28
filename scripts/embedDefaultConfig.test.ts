@@ -27,11 +27,11 @@ it('本地文件、远程 JSON、内嵌值和部署链接都在加载时拒绝�
 })
 
 it.each([
-  [{ profiles: [{ provider: 'openai', id: 'p', isDefault: true }, { provider: 'fal', id: ' p ' }] }, 'id「p」重复'],
+  [{ profiles: [{ provider: 'openai', id: 'p', isDefault: true }, { provider: 'google', id: ' p ' }] }, 'id「p」重复'],
   [{ profiles: [{ provider: 'missing' }] }, '引用了不存在'],
   [{ profiles: [{ provider: 'openai', id: 'p' }], agent: { textProfileId: 'p' } }, 'agent.textProfileId'],
   [{ profiles: [{ provider: 'new-api', apiMode: 'responses', model: 'gpt-image-2', id: 'p' }], agent: { textProfileId: 'p' } }, 'agent.textProfileId'],
-  [{ profiles: [{ provider: 'fal' }], agent: { imageProfileId: 'missing' } }, 'agent.imageProfileId'],
+  [{ profiles: [{ provider: 'google' }], agent: { imageProfileId: 'missing' } }, 'agent.imageProfileId'],
 ])('构建拒绝无效的配置和 Agent 引用', async (config, message) => {
   const source = 'https://example.test/?' + new URLSearchParams({ settings: JSON.stringify(config) })
   await expect(embedDefaultConfig(source)).rejects.toThrow(String(message))

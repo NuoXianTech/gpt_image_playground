@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_PARAMS, OUTPUT_FORMATS } from '../types'
 import type { TaskRecord } from '../types'
-import { createDefaultFalProfile, createDefaultOpenAIProfile, DEFAULT_IMAGES_MODEL, DEFAULT_RESPONSES_MODEL } from '../providers/profileConfig'
+import { createDefaultOpenAIProfile, DEFAULT_IMAGES_MODEL, DEFAULT_RESPONSES_MODEL, normalizeApiProfile } from '../providers/profileConfig'
 import { DEFAULT_SETTINGS, getActiveApiProfile, normalizeSettings } from '../store/settingsSchema'
 import { prepareImageRequest } from '../domain/image'
 import { getSelectedImageMentionLabel } from '../lib/promptImageMentions'
@@ -13,10 +13,6 @@ vi.mock('../lib/db', async () => (await import('../test/storeTestHarness')).dbMo
 vi.mock('../providers/registry', async (importOriginal) => ({
   ...await importOriginal<typeof import('../providers/registry')>(),
   ...(await import('../test/storeTestHarness')).registryMock,
-}))
-vi.mock('../providers/fal', async (importOriginal) => ({
-  ...await importOriginal<typeof import('../providers/fal')>(),
-  ...(await import('../test/storeTestHarness')).falMock,
 }))
 vi.mock('../lib/transparentImage', async () => (await import('../test/storeTestHarness')).transparentImageMock)
 vi.mock('../lib/agentApi', async (importOriginal) => ({
@@ -32,7 +28,6 @@ import { showBrowserNotification } from '../lib/browserNotification'
 import { clearImages, clearTasks, getAllImageIds, getAllTasks, getImage, putAgentConversation, putImage, putTask as putDbTask } from '../lib/db'
 import { callImageApi } from '../providers/registry'
 import { callAgentResponsesApi } from '../lib/agentApi'
-import { getFalQueuedImageResult } from '../providers/fal'
 import { removeKeyedBackgroundFromDataUrl } from '../lib/transparentImage'
 import { clearFailedTasks, deleteFavoriteCollection, editOutputs, getTaskApiProfile, initStore, removeTask, retryAgentMessage, retryTask, reuseConfig, setPresetImportedSettings, stopAgentResponse, submitAgentMessage, submitTask, taskMatchesFilterStatus, useStore, waitForTaskSettled } from '../store'
 import { agentConversation, deferred, imageA, imageB, resetStoreTestState, task } from '../test/storeTestHarness'
@@ -193,17 +188,7 @@ describe('task retry', () => {
   })
 
   it('retries a failed task in place without losing its metadata', async () => {
-    const failed = task({
-      status: 'error',
-      error: '上次失败',
-      outputErrors: [{ requestIndex: 0, error: '上次失败' }],
-      rawResponsePayload: '旧响应',
-      asyncJob: { kind: 'custom', jobId: '旧任务', recoverable: false },
-      falRequestId: '旧请求',
-      falEndpoint: '旧 endpoint',
-      favoriteCollectionIds: ['collection-1'],
-      isFavorite: true,
-    })
+    const failed = task({ status: 'error', error: '上次失败', outputErrors: [{ requestIndex: 0, error: '上次失败' }], rawResponsePayload: '旧响应', asyncJob: { kind: 'custom', jobId: '旧任务', recoverable: false }, favoriteCollectionIds: ['collection-1'], isFavorite: true })
     await putDbTask(failed)
     useStore.setState({ tasks: [failed] })
     const request = deferred<Awaited<ReturnType<typeof callImageApi>>>()
@@ -216,7 +201,6 @@ describe('task retry', () => {
     expect(useStore.getState().tasks[0].startedAt).toBeGreaterThan(failed.createdAt)
     expect(useStore.getState().tasks[0].rawResponsePayload).toBeUndefined()
     expect(useStore.getState().tasks[0].asyncJob).toBeUndefined()
-    expect(useStore.getState().tasks[0].falRequestId).toBeUndefined()
     await retryTask(failed)
     expect(callImageApi).toHaveBeenCalledOnce()
 
@@ -668,50 +652,6 @@ describe('mask draft lifecycle in store actions', () => {
     await clearImages()
   })
 
-  it('supports transparent background post-processing for fal gallery tasks', async () => {
-    const { callImageApi } = await import('../providers/registry')
-    const falProfile = createDefaultFalProfile({ id: 'fal-profile', apiKey: 'fal-key' })
-    vi.mocked(callImageApi).mockClear()
-    vi.mocked(removeKeyedBackgroundFromDataUrl).mockClear()
-    vi.mocked(callImageApi).mockResolvedValueOnce({
-      images: ['data:image/png;base64,fal-generated'],
-      actualParams: { output_format: 'png' },
-      actualParamsList: [{ output_format: 'png' }],
-      revisedPrompts: [],
-    })
-    useStore.setState({
-      settings: normalizeSettings({
-        ...DEFAULT_SETTINGS,
-        profiles: [{ ...falProfile, transparentBackgroundMethod: 'local' }],
-        activeProfileId: falProfile.id,
-      }),
-      prompt: '单主体图标素材',
-      params: {
-        ...DEFAULT_PARAMS,
-        output_format: 'png',
-        background: 'transparent',
-        transparent_output: true,
-      },
-    })
-
-    await submitTask()
-    await vi.waitFor(() => expect(useStore.getState().tasks[0]?.status).toBe('done'))
-
-    expect(callImageApi).toHaveBeenCalledWith(expect.objectContaining({
-      params: expect.objectContaining({
-        output_format: 'png',
-        transparent_output: true,
-      }),
-    }))
-    expect(removeKeyedBackgroundFromDataUrl).toHaveBeenCalledWith('data:image/png;base64,fal-generated')
-    const [task] = useStore.getState().tasks
-    expect(task.apiProvider).toBe('fal')
-    expect(task.transparentOutput).toBe(true)
-    expect(task.transparentOriginalImages).toHaveLength(1)
-    await clearTasks()
-    await clearImages()
-  })
-
   it('preserves selected image mentions when replacing a mask target with an equivalent image id', () => {
     const replacement = { id: 'image-a-replacement', dataUrl: imageA.dataUrl }
     const prompt = `参考 ${getSelectedImageMentionLabel(0)} 生成`
@@ -782,10 +722,7 @@ describe('Seedream concurrent tasks', () => {
       await vi.waitFor(() => expect(useStore.getState().tasks[0]?.status).toBe('done'))
       const online = useStore.getState().tasks[0]
       expect(online.actualParams).toEqual({ n: 2 })
-      await putDbTask(task({
-        id: 'restarted', status: 'running', apiProvider: compatible.provider, apiProfileId: compatible.id,
-        apiModel: compatible.model, customTaskId: 'job-1', params: online.params,
-      }))
+      await putDbTask(task({ id: 'restarted', status: 'running', apiProvider: compatible.provider, apiProfileId: compatible.id, apiModel: compatible.model, params: online.params, asyncJob: { kind: 'custom', jobId: 'job-1', recoverable: false } }))
       await initStore()
       await vi.waitFor(() => expect(useStore.getState().tasks.find((task) => task.id === 'restarted')?.status).toBe('done'))
       const recovered = (await getAllTasks()).find((task) => task.id === 'restarted')!
@@ -812,10 +749,7 @@ describe('Seedream concurrent tasks', () => {
           failureValues: ['failed'], result: { b64JsonPaths: ['data.*.b64_json'] } },
       }],
     }) })
-    await putDbTask(task({
-      id: 'seedream-recover', apiProvider: customProfile.provider, apiProfileId: profile.id, apiModel: profile.model,
-      status: 'running', params: { ...DEFAULT_PARAMS, n: 3 }, customTaskId: 'job-1',
-    }))
+    await putDbTask(task({ id: 'seedream-recover', apiProvider: customProfile.provider, apiProfileId: profile.id, apiModel: profile.model, status: 'running', params: { ...DEFAULT_PARAMS, n: 3 }, asyncJob: { kind: 'custom', jobId: 'job-1', recoverable: false } }))
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       expect(String(input)).toBe('https://example.com/v1/jobs/job-1')
       expect(init?.method).toBe('GET')
@@ -836,13 +770,13 @@ describe('Seedream concurrent tasks', () => {
 
 describe('reused task API profile', () => {
   const openaiProfile = createDefaultOpenAIProfile({ id: 'openai-profile', apiKey: 'openai-key' })
-  const falProfile = createDefaultFalProfile({ id: 'fal-profile', name: 'fal 配置', apiKey: 'fal-key' })
+  const googleProfile = normalizeApiProfile({ provider: 'google', id: 'google-profile', name: 'google 配置', apiKey: 'google-key' })
 
   beforeEach(async () => {
     await resetStoreTestState({
       settings: normalizeSettings({
         ...DEFAULT_SETTINGS,
-        profiles: [openaiProfile, falProfile],
+        profiles: [openaiProfile, googleProfile],
         activeProfileId: openaiProfile.id,
         reuseTaskApiProfileTemporarily: true,
       }),
@@ -879,16 +813,16 @@ describe('reused task API profile', () => {
   })
 
   it('resolves a task API profile by stored profile id', () => {
-    const resolved = getTaskApiProfile(useStore.getState().settings, task({ apiProvider: 'fal', apiProfileId: falProfile.id }))
+    const resolved = getTaskApiProfile(useStore.getState().settings, task({ apiProvider: 'google', apiProfileId: googleProfile.id }))
 
-    expect(resolved?.id).toBe(falProfile.id)
+    expect(resolved?.id).toBe(googleProfile.id)
   })
 
   it('does not resolve a task API profile by stored name or model', () => {
     const resolved = getTaskApiProfile(useStore.getState().settings, task({
-      apiProvider: 'fal',
-      apiProfileName: falProfile.name,
-      apiModel: falProfile.model,
+      apiProvider: 'google',
+      apiProfileName: googleProfile.name,
+      apiModel: googleProfile.model,
     }))
 
     expect(resolved).toBeNull()
@@ -954,26 +888,26 @@ describe('reused task API profile', () => {
 
   it('reuses the task API profile temporarily without switching the active profile', async () => {
     await reuseConfig(task({
-      apiProvider: 'fal',
-      apiProfileId: falProfile.id,
+      apiProvider: 'google',
+      apiProfileId: googleProfile.id,
       params: { ...DEFAULT_PARAMS, n: 8, size: 'auto', quality: 'auto' },
     }))
 
     const state = useStore.getState()
     expect(state.settings.activeProfileId).toBe(openaiProfile.id)
-    expect(state.reusedTaskApiProfileId).toBe(falProfile.id)
-    expect(state.params).toMatchObject({ n: 4, size: '1360x1024', quality: 'high' })
-    expect(state.showToast).toHaveBeenCalledWith('已临时复用该任务的 API 配置「fal 配置」', 'success')
+    expect(state.reusedTaskApiProfileId).toBe(googleProfile.id)
+    expect(state.params).toMatchObject({ n: 8, size: 'auto', quality: 'auto' })
+    expect(state.showToast).toHaveBeenCalledWith('已临时复用该任务的 API 配置「google 配置」', 'success')
   })
 
   it('复用编辑任务时同时恢复模型、参考图和自动尺寸', async () => {
     await putImage(imageA)
     const snapshots: Array<[number, string]> = []
     const unsubscribe = useStore.subscribe((state) => {
-      if (state.reusedTaskApiProfileId === falProfile.id) snapshots.push([state.inputImages.length, state.params.size])
+      if (state.reusedTaskApiProfileId === googleProfile.id) snapshots.push([state.inputImages.length, state.params.size])
     })
     try {
-      await reuseConfig(task({ apiProvider: 'fal', apiProfileId: falProfile.id, inputImageIds: [imageA.id], params: { ...DEFAULT_PARAMS, size: 'auto' } }))
+      await reuseConfig(task({ apiProvider: 'google', apiProfileId: googleProfile.id, inputImageIds: [imageA.id], params: { ...DEFAULT_PARAMS, size: 'auto' } }))
       expect(snapshots.length).toBeGreaterThan(0)
       for (const snapshot of snapshots) expect(snapshot).toEqual([1, 'auto'])
     } finally {
@@ -1008,12 +942,12 @@ describe('reused task API profile', () => {
   })
 
   it('clears temporary reuse when switching current settings to the reused API profile', async () => {
-    await reuseConfig(task({ apiProvider: 'fal', apiProfileId: falProfile.id }))
+    await reuseConfig(task({ apiProvider: 'google', apiProfileId: googleProfile.id }))
 
-    useStore.getState().setSettings({ activeProfileId: falProfile.id })
+    useStore.getState().setSettings({ activeProfileId: googleProfile.id })
 
     const state = useStore.getState()
-    expect(state.settings.activeProfileId).toBe(falProfile.id)
+    expect(state.settings.activeProfileId).toBe(googleProfile.id)
     expect(state.reusedTaskApiProfileId).toBeNull()
     expect(state.reusedTaskApiProfileMissing).toBe(false)
   })
@@ -1027,8 +961,8 @@ describe('reused task API profile', () => {
     })
 
     await reuseConfig(task({
-      apiProvider: 'fal',
-      apiProfileId: falProfile.id,
+      apiProvider: 'google',
+      apiProfileId: googleProfile.id,
       params: { ...DEFAULT_PARAMS, n: 8, size: 'auto', quality: 'auto' },
     }))
 
@@ -1039,7 +973,7 @@ describe('reused task API profile', () => {
   })
 
   it('asks whether to submit with current API profile when the reused API profile is missing', async () => {
-    await reuseConfig(task({ apiProvider: 'fal', apiProfileId: 'missing-profile' }))
+    await reuseConfig(task({ apiProvider: 'google', apiProfileId: 'missing-profile' }))
 
     const state = useStore.getState()
     expect(state.tasks).toEqual([])
@@ -1060,11 +994,11 @@ describe('reused task API profile', () => {
       useStore.setState({
         settings: normalizeSettings({
           ...useStore.getState().settings,
-          profiles: [stockProfile, falProfile],
+          profiles: [stockProfile, googleProfile],
           activeProfileId: stockProfile.id,
         }),
       })
-      await reuseConfig(task({ apiProvider: 'fal', apiProfileId: 'missing-profile' }))
+      await reuseConfig(task({ apiProvider: 'google', apiProfileId: 'missing-profile' }))
       expect(useStore.getState().setConfirmDialog).toHaveBeenLastCalledWith(expect.objectContaining({
         title: 'API configuration unavailable',
         message: 'The reused task’s API configuration **Unknown configuration** is missing. Submit using the current configuration **Default**?',
@@ -1074,7 +1008,7 @@ describe('reused task API profile', () => {
       useStore.setState({
         settings: normalizeSettings({
           ...useStore.getState().settings,
-          activeProfileId: falProfile.id,
+          activeProfileId: googleProfile.id,
         }),
       })
       await reuseConfig(task({ apiProvider: 'openai', apiProfileId: stockProfile.id, apiProfileName: stockProfile.name }))
@@ -1159,36 +1093,6 @@ describe('task failure notification', () => {
     expect(showBrowserNotification).toHaveBeenCalledWith('批量生成完成', { body: '批量生成完成：成功 1 条，失败 1 条。', tag: 'task-completion' })
   })
 
-  it('releases a batch slot while a disconnected task waits for its result', async () => {
-    const profile = createDefaultFalProfile({ id: 'example-fal', apiKey: 'example-key' })
-    useStore.setState({
-      settings: normalizeSettings({ ...useStore.getState().settings, profiles: [profile], activeProfileId: profile.id, showBatchPrompt: true, batchPromptEnabled: true, batchPromptMode: 'queue' }),
-      prompt: 'example first\n\n\nexample second',
-    })
-    vi.mocked(callImageApi).mockImplementationOnce(async (opts) => {
-      opts.onFalRequestEnqueued?.({ requestId: 'example-request', endpoint: 'example/queue' })
-      throw new Error('network error')
-    }).mockResolvedValueOnce({ images: [], actualParams: {}, actualParamsList: [], revisedPrompts: [] })
-
-    await submitTask()
-    expect(useStore.getState().batchProgress).toBeNull()
-    expect(showBrowserNotification).toHaveBeenCalledWith('批量提交结束', { body: '批量提交结束：成功 1 条，待恢复 1 条。', tag: 'task-completion' })
-    const pending = useStore.getState().tasks.find((t) => t.asyncJob?.recoverable)!
-    expect(pending).toMatchObject({ finishedAt: null, elapsed: null })
-    expect(taskMatchesFilterStatus(pending, 'running')).toBe(true)
-    expect(taskMatchesFilterStatus(pending, 'error')).toBe(false)
-    await clearFailedTasks()
-    await retryTask(pending)
-    expect(vi.mocked(callImageApi)).toHaveBeenCalledTimes(2)
-    const settled = vi.fn()
-    const waiting = waitForTaskSettled(pending.id).then(settled)
-    await Promise.resolve()
-    expect(settled).not.toHaveBeenCalled()
-    await removeTask(pending)
-    await waiting
-    expect(settled).toHaveBeenCalledOnce()
-  })
-
   it('notifies an Agent reply failure', async () => {
     useStore.setState({ appMode: 'agent' })
     vi.mocked(callAgentResponsesApi).mockRejectedValueOnce(new Error('模型不可用'))
@@ -1198,30 +1102,6 @@ describe('task failure notification', () => {
 
     expect(showBrowserNotification).toHaveBeenCalledOnce()
     expect(showBrowserNotification).toHaveBeenCalledWith('Agent 回复失败', { body: '请回到应用查看详情。', tag: 'task-failure' })
-  })
-
-  it('notifies when a recovered fal task finally fails', async () => {
-    const falProfile = createDefaultFalProfile({ id: 'fal-profile', apiKey: 'fal-key' })
-    useStore.setState({ settings: normalizeSettings({ ...useStore.getState().settings, profiles: [falProfile], activeProfileId: falProfile.id }) })
-    await putDbTask(task({
-      id: 'fal-task',
-      apiProvider: 'fal',
-      apiProfileId: 'fal-profile',
-      status: 'error',
-      error: '与 fal.ai 的连接已断开，之后会继续查询任务结果。',
-      falRequestId: 'fal-request-id',
-      falEndpoint: 'fal-endpoint',
-      falRecoverable: true,
-      finishedAt: null,
-      elapsed: null,
-    }))
-    vi.mocked(getFalQueuedImageResult).mockRejectedValueOnce(new Error('quota exceeded'))
-
-    await initStore()
-    await vi.waitFor(() => expect(useStore.getState().tasks[0]).toMatchObject({ status: 'error', error: 'quota exceeded', asyncJob: { kind: 'fal', recoverable: false } }))
-
-    expect(showBrowserNotification).toHaveBeenCalledOnce()
-    expect(showBrowserNotification).toHaveBeenCalledWith('图像生成失败', { body: '请回到应用查看详情。', tag: 'task-failure' })
   })
 
   it('notifies a watchdog timeout once and ignores the late request failure', async () => {
@@ -1247,68 +1127,6 @@ describe('task failure notification', () => {
     }
   })
 
-  it('only reports the Agent round when its image task fails', async () => {
-    const textProfile = createDefaultOpenAIProfile({ id: 'agent-text-profile', apiKey: 'text-key', apiMode: 'responses' })
-    const imageProfile = createDefaultFalProfile({ id: 'fal-profile', apiKey: 'fal-key' })
-    useStore.setState({
-      settings: normalizeSettings({
-        ...useStore.getState().settings,
-        profiles: [textProfile, imageProfile],
-        activeProfileId: textProfile.id,
-        agentApiConfigMode: 'hybrid',
-        agentTextProfileId: textProfile.id,
-        agentImageProfileId: imageProfile.id,
-      }),
-      agentConversations: [],
-    })
-    await putDbTask(task({
-      id: 'agent-fal-task',
-      apiProvider: 'fal',
-      apiProfileId: imageProfile.id,
-      status: 'error',
-      error: '与 fal.ai 的连接已断开，之后会继续查询任务结果。',
-      falRequestId: 'fal-request-id',
-      falEndpoint: 'fal-endpoint',
-      falRecoverable: true,
-      sourceMode: 'agent',
-      agentConversationId: 'conversation-a',
-      agentRoundId: 'round-a',
-      agentMessageId: 'assistant-a',
-      agentToolCallId: 'tool-a',
-    }))
-    await putAgentConversation(agentConversation({
-      id: 'conversation-a',
-      activeRoundId: 'round-a',
-      rounds: [{
-        id: 'round-a',
-        index: 1,
-        parentRoundId: null,
-        userMessageId: 'user-a',
-        assistantMessageId: 'assistant-a',
-        prompt: '画一只猫',
-        inputImageIds: [],
-        outputTaskIds: ['agent-fal-task'],
-        responseOutput: [{ type: 'function_call', name: 'generate_image', call_id: 'tool-a', arguments: JSON.stringify({ id: 'cat', prompt: '画一只猫' }) }],
-        status: 'running',
-        error: null,
-        createdAt: 1,
-        finishedAt: null,
-      }],
-      messages: [
-        { id: 'user-a', role: 'user', content: '画一只猫', roundId: 'round-a', createdAt: 1 },
-        { id: 'assistant-a', role: 'assistant', content: '', roundId: 'round-a', outputTaskIds: ['agent-fal-task'], createdAt: 2 },
-      ],
-    }))
-    vi.mocked(getFalQueuedImageResult).mockRejectedValueOnce(new Error('quota exceeded'))
-
-    await initStore()
-    await vi.waitFor(() => expect(useStore.getState().agentConversations[0]?.rounds[0]).toMatchObject({ status: 'error', error: 'quota exceeded' }))
-
-    expect(showBrowserNotification).toHaveBeenCalledOnce()
-    expect(showBrowserNotification).toHaveBeenCalledWith('Agent 回复失败', expect.objectContaining({ tag: 'task-failure' }))
-    expect(showBrowserNotification).not.toHaveBeenCalledWith('图像生成失败', expect.anything())
-  })
-
   it('does not notify when the user stops an Agent reply', async () => {
     useStore.setState({ appMode: 'agent' })
     vi.mocked(callAgentResponsesApi).mockImplementationOnce((opts) => new Promise((_, reject) => {
@@ -1327,7 +1145,7 @@ describe('task failure notification', () => {
 
 describe('参考图数量限制入口', () => {
   const images = Array.from({ length: 6 }, (_, idx) => ({ id: `limit-${idx}`, dataUrl: `data:image/png;base64,${idx}` }))
-  const profile = createDefaultFalProfile({ id: 'limit-fal', apiKey: 'test-key', model: 'xai/grok-imagine-image/v2.0' })
+  const profile = normalizeApiProfile({ provider: 'xai', id: 'limit-xai', apiKey: 'test-key', model: 'xai/grok-imagine-image/v2.0' })
 
   beforeEach(async () => {
     await resetStoreTestState({
@@ -1377,7 +1195,7 @@ describe('参考图数量限制入口', () => {
     useStore.getState().setSettings({ profiles: [{ ...profile, model: 'xai/grok-imagine-image' }] })
     expect(useStore.getState().inputImages).toEqual(images)
     expect(await submitTask()).toEqual([])
-    expect(useStore.getState().showToast).toHaveBeenCalledWith(expect.stringContaining('最多支持 3 张'), 'error')
+    expect(useStore.getState().showToast).toHaveBeenCalledWith(expect.stringContaining('最多支持 5 张'), 'error')
     expect(callImageApi).not.toHaveBeenCalled()
     expect(useStore.getState().tasks).toEqual([])
     expect(useStore.getState().inputImages).toEqual(images)

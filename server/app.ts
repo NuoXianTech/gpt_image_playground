@@ -8,6 +8,8 @@ import { inTransaction } from './database.ts'
 import { registerAdminRoutes } from './admin.ts'
 import { readSiteSettings } from './siteSettings.ts'
 import { readAnnouncements, registerAnnouncementRoutes } from './announcements.ts'
+import { registerGenerationRoutes } from './generation.ts'
+import { consumeEmailCode, markEmailVerified, registerEmailRoutes } from './mail.ts'
 
 const COOKIE_NAME = 'gip_session'
 const SESSION_AGE = 7 * 24 * 60 * 60 * 1000
@@ -32,6 +34,7 @@ function startSession(db: DatabaseSync, req: Request, userId: string) {
 export function createApp(opts: { db: DatabaseSync; origin: string; trustedProxies?: string[]; secretKey?: Buffer }) {
   const app = express()
   const db = opts.db
+  const secretKey = opts.secretKey ?? randomBytes(32)
   const cookieOptions = { httpOnly: true, secure: opts.origin.startsWith('https:'), sameSite: 'strict' as const, path: '/' }
   app.disable('x-powered-by')
   app.enable('strict routing')
@@ -51,6 +54,7 @@ export function createApp(opts: { db: DatabaseSync; origin: string; trustedProxi
     next()
   })
   app.use('/api/admin/announcements', express.json({ limit: '512kb', strict: true }))
+  app.use('/api/admin/channels', express.json({ limit: '256kb', strict: true }))
   app.use('/api', express.json({ limit: '32kb', strict: true }))
 
   const requireAuth: RequestHandler = (req, res, next) => {
@@ -92,7 +96,7 @@ export function createApp(opts: { db: DatabaseSync; origin: string; trustedProxi
   app.get('/api/health', (_req, res) => res.json({ ok: true }))
   app.get('/api/site', (_req, res) => {
     const settings = readSiteSettings(db)
-    res.json({ name: settings.name, allowRegistration: settings.allowRegistration })
+    res.json({ name: settings.name, allowRegistration: settings.allowRegistration, emailEnabled: settings.emailEnabled, requireEmailVerification: settings.requireEmailVerification })
   })
   app.get('/api/announcements', (_req, res) => res.json(readAnnouncements(db).filter((item) => item.enabled)))
   app.get('/api/auth/session', (req, res) => {
@@ -105,7 +109,7 @@ export function createApp(opts: { db: DatabaseSync; origin: string; trustedProxi
     })
   })
 
-  app.use(['/api/auth/login', '/api/auth/register'], (req, res, next) => {
+  app.use(['/api/auth/login', '/api/auth/register', '/api/auth/reset-password'], (req, res, next) => {
     const email = normalizeEmail(req.body?.email)
     if (!email) {
       res.status(400).json({ error: 'invalid_input' })
@@ -178,7 +182,7 @@ export function createApp(opts: { db: DatabaseSync; origin: string; trustedProxi
   app.post('/api/auth/register', async (req, res) => {
     const email = normalizeEmail(req.body?.email)!
     const password: unknown = req.body?.password
-    if (typeof password !== 'string' || password.length < 12 || password.length > 128 || Object.keys(req.body).some((key) => !['email', 'password'].includes(key))) {
+    if (typeof password !== 'string' || password.length < 12 || password.length > 128 || Object.keys(req.body).some((key) => !['email', 'password', 'code'].includes(key))) {
       res.status(400).json({ error: 'invalid_input' })
       return
     }
@@ -194,13 +198,16 @@ export function createApp(opts: { db: DatabaseSync; origin: string; trustedProxi
     const result = inTransaction(db, () => {
       if (!readSiteSettings(db).allowRegistration) return 'registration_disabled'
       if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(email)) return 'email_taken'
+      const verify = readSiteSettings(db).requireEmailVerification
+      if (verify && !consumeEmailCode(db, email, 'register', req.body.code)) return 'invalid_email_code'
       const user: AccountUser = { id: randomUUID(), email, name: email.split('@')[0], role: 'user', status: 'active', createdAt: Date.now() }
       db.prepare('INSERT INTO users VALUES (?, ?, ?, ?, ?, ?, ?)').run(user.id, user.email, user.name, hash, user.role, user.status, user.createdAt)
+      if (verify) markEmailVerified(db, user)
       db.prepare('INSERT INTO audit_logs (actor_id, action, ip, created_at) VALUES (?, ?, ?, ?)').run(user.id, 'auth.register', req.ip ?? 'unknown', Date.now())
       return { user, ...startSession(db, req, user.id) }
     })
     if (typeof result === 'string') {
-      res.status(result === 'email_taken' ? 409 : 403).json({ error: result })
+      res.status(result === 'email_taken' ? 409 : result === 'invalid_email_code' ? 400 : 403).json({ error: result })
       return
     }
     res.status(201).cookie(COOKIE_NAME, result.token, { ...cookieOptions, maxAge: SESSION_AGE }).json({ user: result.user, csrfToken: result.csrfToken, bootstrapRequired: false })
@@ -215,8 +222,10 @@ export function createApp(opts: { db: DatabaseSync; origin: string; trustedProxi
   })
 
   app.use('/api/admin', requireAuth, requireAdmin)
-  registerAdminRoutes(app, { db, requireCsrf, secretKey: opts.secretKey ?? randomBytes(32) })
+  registerEmailRoutes(app, { db, secretKey, requireAuth, requireCsrf })
+  registerAdminRoutes(app, { db, requireCsrf, secretKey })
   registerAnnouncementRoutes(app, { db, requireCsrf })
+  registerGenerationRoutes(app, { db, requireCsrf, secretKey })
   app.get('/api/admin/overview', (_req, res) => {
     const counts = db.prepare(`SELECT COUNT(*) AS users,
       COALESCE(SUM(status = 'active'), 0) AS activeUsers,

@@ -7,11 +7,9 @@ import {
   normalizeSettings,
 } from '../store/settingsSchema'
 import {
-  DEFAULT_FAL_BASE_URL,
   DEFAULT_IMAGES_MODEL,
   DEFAULT_OPENAI_PROFILE_ID,
   DEFAULT_RESPONSES_MODEL,
-  createDefaultFalProfile,
   createDefaultOpenAIProfile,
   getApiProfileContentKey,
   getApiProfileModelGroups,
@@ -119,9 +117,9 @@ describe('normalizeApiProfile', () => {
     expect(normalizeApiProfile({ transparentBackgroundMethod: 'local' }).transparentBackgroundMethod).toBe('local')
     expect(normalizeApiProfile({}, { transparentBackgroundMethod: 'local' }).transparentBackgroundMethod).toBe('local')
     expect(normalizeApiProfile({ transparentBackgroundMethod: 'invalid' }).transparentBackgroundMethod).toBe('api')
-    expect(normalizeApiProfile({ provider: 'fal' }).transparentBackgroundMethod).toBe('api')
-    expect(normalizeApiProfile({ provider: 'fal', transparentBackgroundMethod: 'api' }).transparentBackgroundMethod).toBe('api')
-    expect(normalizeApiProfile({ provider: 'fal', transparentBackgroundMethod: 'invalid' }).transparentBackgroundMethod).toBe('api')
+    expect(normalizeApiProfile({ provider: 'google' }).transparentBackgroundMethod).toBe('api')
+    expect(normalizeApiProfile({ provider: 'google', transparentBackgroundMethod: 'api' }).transparentBackgroundMethod).toBe('api')
+    expect(normalizeApiProfile({ provider: 'google', transparentBackgroundMethod: 'invalid' }).transparentBackgroundMethod).toBe('api')
   })
 })
 
@@ -226,14 +224,6 @@ describe('normalizeSettings', () => {
     expect(invalid.profiles[0].reasoningEffort).toBeUndefined()
   })
 
-  it('keeps an explicitly empty fal.ai URL', () => {
-    const profile = normalizeSettings({
-      profiles: [createDefaultFalProfile({ id: 'fal-empty', baseUrl: '' })],
-    }).profiles[0]
-
-    expect(profile.baseUrl).toBe('')
-  })
-
   it('enables Agent submit auto scroll by default', () => {
     expect(DEFAULT_SETTINGS.agentScrollToBottomAfterSubmit).toBe(true)
     expect(normalizeSettings({}).agentScrollToBottomAfterSubmit).toBe(true)
@@ -256,22 +246,6 @@ describe('normalizeSettings', () => {
     expect(DEFAULT_SETTINGS.imagePromptHints).toBe(true)
     expect(normalizeSettings({}).imagePromptHints).toBe(true)
     expect(normalizeSettings({ imagePromptHints: false }).imagePromptHints).toBe(false)
-  })
-
-  it('restores OpenAI-compatible URL after switching through fal.ai', () => {
-    const openaiProfile = createDefaultOpenAIProfile({
-      baseUrl: 'https://api.compat.example.com/v1',
-      model: 'custom-openai-model',
-      apiProxy: false,
-    })
-
-    const falProfile = switchApiProfileProvider(openaiProfile, 'fal')
-    const restoredProfile = switchApiProfileProvider(falProfile, 'openai')
-
-    expect(falProfile.baseUrl).toBe(DEFAULT_FAL_BASE_URL)
-    expect(restoredProfile.baseUrl).toBe('https://api.compat.example.com/v1')
-    expect(restoredProfile.model).toBe('custom-openai-model')
-    expect(restoredProfile.apiProxy).toBe(false)
   })
 })
 
@@ -365,7 +339,7 @@ describe('default API profile marker', () => {
   })
 
   it('preserves profile order when marking the deployment default', () => {
-    const userProfile = createDefaultFalProfile({ id: 'user-profile' })
+    const userProfile = normalizeApiProfile({ provider: 'google', id: 'user-profile' })
     const builtIn = createDefaultOpenAIProfile()
     const deployed = createDefaultOpenAIProfile({ id: 'deployment-profile', isDefault: true })
 

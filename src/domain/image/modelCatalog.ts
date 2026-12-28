@@ -26,7 +26,6 @@ export type ModelFields = {
   background?: true
   complexity?: true
   moderation?: true
-  safety_tolerance?: true
   output_compression?: true
   gif?: true
   mask?: true
@@ -72,7 +71,6 @@ export const DEFAULT_IMAGES_MODEL = 'gpt-image-2.6-sunburst'
 /** Images API 生成 SVG 时必填的 svg.model（负责编写 SVG 的文本模型） */
 export const DEFAULT_SVG_MODEL = 'gpt-6.2-sol'
 
-export const DEFAULT_FAL_IMAGE_SIZE = '1360x1024'
 
 const BASE_RATIOS = ['auto', '1:1', '2:3', '3:2', '3:4', '4:3', '4:5', '5:4', '9:16', '16:9', '21:9']
 const GROK_EXTRA_RATIOS = ['9:19.5', '19.5:9', '9:20', '20:9', '1:2', '2:1']
@@ -172,10 +170,9 @@ export function isGptImage26PlusModel(model: string) {
   return isGptImageModelAtLeast(model, 2, 6)
 }
 
-/** xhigh / max 质量；fal.ai 的 2.6 端点质量只到 high */
+/** xhigh / max 质量 */
 export function supportsExtendedQuality(profile: ApiProfile) {
   const model = getEffectiveImageGenerationModel(profile)
-  if (profile.provider === 'fal' && isGptImage26PlusModel(model)) return false
   return isGptImage25PlusModel(model)
 }
 
@@ -184,14 +181,12 @@ export function supportsGptImage26Params(profile: ApiProfile) {
   return isGptImage26PlusModel(getEffectiveImageGenerationModel(profile))
 }
 
-/** markup：OpenAI 只有 Images API 的编辑接口支持，Responses 图像工具不接受；fal.ai 从 2.6 端点开始提供 */
+/** OpenAI Images API 的编辑接口支持 markup，Responses 图像工具不接受。 */
 export function supportsImageMarkup(profile: ApiProfile) {
-  if (profile.provider === 'fal') return isGptImage26PlusModel(profile.model)
   return supportsResponsesApi(profile.provider) && profile.apiMode === 'images' && !profile.codexCli && isGptImage25PlusModel(profile.model)
 }
 
 const GROK_RESOLUTIONS = ['1K', '2K']
-const FAL_GROK_RESOLUTIONS = ['1K', '1.5K', '2K']
 const GEMINI_RESOLUTIONS = ['512', '1K', '2K', '4K', '8K']
 const GEMINI_512_TO_4K_RESOLUTIONS = ['512', '1K', '2K', '4K']
 const GEMINI_STANDARD_RESOLUTIONS = ['1K', '2K', '4K']
@@ -214,7 +209,7 @@ const MODEL_FIELDS: Record<NonNullable<ImageModelFamily> | 'default', ModelField
   },
   grok: {
     sizeMode: 'aspect-ratio', quality: true, qualityOptions: ['auto', 'low', 'medium'], supportsQuality: supportsGrokQuality,
-    inputLimit: (profile) => profile.provider === 'fal' && !supportsGrokQuality(profile.model) ? 3 : 5,
+    inputLimit: () => 5,
   },
 }
 
@@ -223,7 +218,7 @@ export function getImageModelFields(family: ImageModelFamily) {
 }
 
 function supportsNanoBanana3NativeBackground(profile: Pick<ApiProfile, 'provider' | 'apiMode' | 'model'>): boolean {
-  return isNanoBanana3(profile.model) && (usesNativeGeminiApi(profile) || profile.provider === 'fal' || !isBuiltInProvider(profile.provider))
+  return isNanoBanana3(profile.model) && (usesNativeGeminiApi(profile) || !isBuiltInProvider(profile.provider))
 }
 
 export function supportsNativeTransparentBackground(
@@ -238,16 +233,9 @@ export function supportsNativeTransparentBackground(
 
 export function getImageModelFieldsForProfile(profile: Pick<ApiProfile, 'provider' | 'apiMode' | 'model'>): ModelFields {
   const family = getImageModelFamily(profile)
-  const baseFields = profile.provider === 'fal' && family === 'gemini'
-    ? { ...getImageModelFields(family), safety_tolerance: true as const }
-    : getImageModelFields(family)
-  if (isNanoBanana3(profile.model)) {
-    if (usesNativeGeminiApi(profile)) {
-      return { ...baseFields, background: true, mask: true, output_format: true, formats: ['png', 'svg'] }
-    }
-    if (profile.provider === 'fal') {
-      return { ...baseFields, background: true, mask: true, output_format: true, formats: ['png', 'jpeg', 'webp', 'svg'] }
-    }
+  const baseFields = getImageModelFields(family)
+  if (isNanoBanana3(profile.model) && usesNativeGeminiApi(profile)) {
+    return { ...baseFields, background: true, mask: true, output_format: true, formats: ['png', 'svg'] }
   }
   if (supportsNanoBanana3NativeBackground(profile)) {
     return { ...baseFields, background: true }
@@ -265,14 +253,6 @@ export function getImageModelOptions(profile: ApiProfile, imageSize?: CustomProv
   }
   if (family === 'grok') {
     const ratios = BASE_RATIOS.filter((ratio) => ratio !== '4:5' && ratio !== '5:4')
-    if (profile.provider === 'fal') {
-      const v2 = supportsGrokQuality(profile.model)
-      return {
-        ratios: [...ratios.filter((ratio) => ratio !== '21:9'), ...GROK_EXTRA_RATIOS, ...(v2 ? ['21:9', '5:2'] : [])],
-        resolutions: v2 ? FAL_GROK_RESOLUTIONS : GROK_RESOLUTIONS,
-        resolutionChoices: FAL_GROK_RESOLUTIONS,
-      }
-    }
     return {
       ratios: [...ratios, ...GROK_EXTRA_RATIOS, '5:2'],
       resolutions: GROK_RESOLUTIONS,
@@ -282,7 +262,7 @@ export function getImageModelOptions(profile: ApiProfile, imageSize?: CustomProv
   const variant = getGeminiImageVariant(profile.model)
   const resolutions = variant === 'nb3' ? GEMINI_8K_RESOLUTIONS
     : variant === 'flash-lite' ? ['1K']
-    : variant === 'nb2' && (usesNativeGeminiApi(profile) || profile.provider === 'fal') ? GEMINI_512_TO_4K_RESOLUTIONS
+    : variant === 'nb2' && usesNativeGeminiApi(profile) ? GEMINI_512_TO_4K_RESOLUTIONS
     : GEMINI_STANDARD_RESOLUTIONS
   return {
     ratios: variant === 'flash-lite' || (variant === 'pro' && !isNanoBananaAlias(profile.model))
@@ -295,15 +275,10 @@ export function getImageModelOptions(profile: ApiProfile, imageSize?: CustomProv
 export function getImageSearchSupport(profile: ApiProfile, maps?: (param: string) => boolean): ResolvedModelCapabilities['searchSupport'] {
   const fields = getImageModelFields(getImageModelFamily(profile))
   const variant = getGeminiImageVariant(profile.model)
-  const nanoBanana = isNanoBananaAlias(profile.model)
   function reason(key: 'google_search' | 'image_search', label: string) {
     const unsupported = `当前模型不支持 ${label}`
     if (!fields[key]) return unsupported
     if (maps) return maps(`$params.${key}`) ? undefined : `当前服务商未映射 ${label} 参数`
-    if (profile.provider === 'fal') {
-      if (key === 'image_search') return nanoBanana && (variant === 'nb2' || variant === 'nb3') ? undefined : '当前接口不支持 Image Search'
-      return nanoBanana && (variant === 'pro' || variant === 'nb2' || variant === 'nb21' || variant === 'nb3') ? undefined : unsupported
-    }
     if (!usesNativeGeminiApi(profile)) return '当前接口不支持搜索参数'
     if (variant === 'nb2' || variant === 'nb21' || variant === 'nb3') return undefined
     return key === 'google_search' && variant === 'pro' ? undefined : unsupported
@@ -314,13 +289,6 @@ export function getImageSearchSupport(profile: ApiProfile, maps?: (param: string
 export function getImageThinkingSupport(profile: ApiProfile, maps?: (param: string) => boolean): { levels: string[]; reason?: string } {
   if (!getImageModelFields(getImageModelFamily(profile)).thinking_level) return { levels: [], reason: '当前模型不提供思考等级选项' }
   const variant = getGeminiImageVariant(profile.model)
-  if (profile.provider === 'fal') {
-    const nanoBanana = isNanoBananaAlias(profile.model)
-    const levels = !nanoBanana ? []
-      : variant === 'nb3' || variant === 'nb21' ? ['minimal', 'medium', 'high']
-      : variant === 'nb2' ? ['minimal', 'high'] : []
-    return { levels, ...(levels.length ? {} : { reason: '当前模型不支持调整思考等级' }) }
-  }
   const levels = variant === 'nb3' || variant === 'nb21' ? ['minimal', 'medium', 'high']
     : variant === 'nb2' || variant === 'flash-lite' ? ['minimal', 'high'] : []
   if (maps) {

@@ -9,7 +9,8 @@
     "skipLibCheck": true,
     "verbatimModuleSyntax": true,
     "rewriteRelativeImportExtensions": true,
-    "outDir": "build/server"
+    "rootDir": ".",
+    "outDir": "build"
   },
   "include": ["server/**/*.ts"],
   "exclude": ["server/**/*.test.ts"]

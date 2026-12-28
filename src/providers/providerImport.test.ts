@@ -4,7 +4,6 @@ import { DEFAULT_SETTINGS, getActiveApiProfile, normalizeSettings } from '../sto
 import { CUSTOM_PROVIDER_LLM_PROMPT, DEFAULT_CUSTOM_PROVIDER_JSON, serializeCustomProviderManifest } from '../lib/settingsCustomProvider'
 import {
   DEFAULT_IMAGES_MODEL,
-  createDefaultFalProfile,
   createDefaultOpenAIProfile,
   getApiProviderLabel,
   getCustomProviderDefinition,
@@ -354,20 +353,6 @@ describe('custom providers', () => {
     }))).toThrow('JSON 包含 Markdown 链接')
   })
 
-  it('does not inherit fal URL and model when switching to a custom provider', () => {
-    const [provider] = importCustomProviderSettingsFromJson(JSON.stringify({
-      name: 'Custom Provider',
-      template: 'http-image',
-      submit: { path: 'images/generations' },
-    })).customProviders
-    const profile = switchApiProfileProvider(createDefaultFalProfile(), provider.id, provider)
-
-    expect(profile.provider).toBe(provider.id)
-    expect(profile.baseUrl).toBe(DEFAULT_SETTINGS.baseUrl)
-    expect(profile.model).toBe(DEFAULT_IMAGES_MODEL)
-    expect(profile.transparentBackgroundMethod).toBe('api')
-  })
-
   it('rejects task mappings without poll configuration', () => {
     expect(() => importCustomProviderSettingsFromJson(JSON.stringify({
       name: 'Invalid Async',
@@ -416,14 +401,14 @@ describe('custom providers', () => {
 
   it('keeps provider order usable when custom providers are added after manual sorting', () => {
     const settings = normalizeSettings({
-      providerOrder: ['fal', 'openai'],
+      providerOrder: ['google', 'openai'],
       customProviders: [
         { id: 'custom-alpha', name: '示例服务商 A', submit: { path: 'images/generations' } },
         { id: 'custom-beta', name: '示例服务商 B', submit: { path: 'images/generations' } },
       ],
     })
 
-    expect(settings.providerOrder).toEqual(['fal', 'openai', 'google', 'xai', 'bytedance', 'new-api', 'sb2api-async', 'custom-alpha', 'custom-beta'])
+    expect(settings.providerOrder).toEqual(['google', 'openai', 'xai', 'bytedance', 'new-api', 'sb2api-async', 'custom-alpha', 'custom-beta'])
   })
 
   it('keeps active custom providers in Images API mode when legacy apiMode is responses', () => {
@@ -450,10 +435,10 @@ describe('custom providers', () => {
     const provider = { id: 'custom-json', name: 'Custom JSON', submit: { path: 'images/generations' } }
     const openaiProfile = createDefaultOpenAIProfile({ apiMode: 'responses', streamImages: true })
 
-    const falProfile = switchApiProfileProvider(openaiProfile, 'fal')
+    const googleProfile = switchApiProfileProvider(openaiProfile, 'google')
     const customProfile = switchApiProfileProvider(openaiProfile, provider.id, provider)
 
-    expect(falProfile).toMatchObject({ provider: 'fal', apiMode: 'images', streamImages: false, transparentBackgroundMethod: 'api' })
+    expect(googleProfile).toMatchObject({ provider: 'google', apiMode: 'images', streamImages: true, transparentBackgroundMethod: 'api' })
     expect(customProfile).toMatchObject({ provider: provider.id, apiMode: 'images', streamImages: false })
   })
 

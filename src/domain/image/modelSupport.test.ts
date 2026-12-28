@@ -10,7 +10,6 @@ describe('getUnsupportedModelReason', () => {
     ['openai', 'gpt-image-1', '仅支持 GPT Image 2 及以上图像模型'],
     ['openai', 'gpt-image-1.5', '仅支持 GPT Image 2 及以上图像模型'],
     ['openai', 'gpt-image-1-mini', '仅支持 GPT Image 2 及以上图像模型'],
-    ['fal', 'openai/gpt-image-1/edit', '仅支持 GPT Image 2 及以上图像模型'],
     ['custom-example', 'gpt-image-1', '仅支持 GPT Image 2 及以上图像模型'],
     ['openai', 'dall-e-2', '不支持 DALL·E 系列模型'],
     ['openai', 'dall-e-3', '不支持 DALL·E 系列模型'],
@@ -21,15 +20,11 @@ describe('getUnsupportedModelReason', () => {
 
   it.each([
     ['google', 'imagen-3.0-generate-002', 'Google 已下线 Imagen 系列，请改用 Nano Banana'],
-    ['fal', 'fal-ai/imagen4/preview', 'Google 已下线 Imagen 系列，请改用 Nano Banana'],
     ['custom-example', 'google/imagen-3', 'Google 已下线 Imagen 系列，请改用 Nano Banana'],
     ['google', 'gemini-2.5-flash-image', '仅支持 Gemini 3（Nano Banana Pro / 2 / 3）及以上图像模型'],
     ['google', 'gemini-2.0-flash-exp-image-generation', '仅支持 Gemini 3（Nano Banana Pro / 2 / 3）及以上图像模型'],
     ['google', 'nano-banana', '仅支持 Gemini 3（Nano Banana Pro / 2 / 3）及以上图像模型'],
     ['google', 'nano-banana-preview', '仅支持 Gemini 3（Nano Banana Pro / 2 / 3）及以上图像模型'],
-    ['fal', 'google/nano-banana', '仅支持 Gemini 3（Nano Banana Pro / 2 / 3）及以上图像模型'],
-    ['fal', 'fal-ai/nano-banana', '仅支持 Gemini 3（Nano Banana Pro / 2 / 3）及以上图像模型'],
-    ['fal', 'fal-ai/nano-banana/edit', '仅支持 Gemini 3（Nano Banana Pro / 2 / 3）及以上图像模型'],
     ['google', 'gemini-1.5-pro', '仅支持 Gemini 3 及以上文本模型'],
     ['google', 'gemini-2.0-flash', '仅支持 Gemini 3 及以上文本模型'],
     ['google', 'gemini-2.5-pro', '仅支持 Gemini 3 及以上文本模型'],
@@ -45,7 +40,6 @@ describe('getUnsupportedModelReason', () => {
     ['bytedance', 'doubao-seedream-5-0-260128', '仅支持 Seedream 5.5 及以上模型'],
     ['bytedance', 'dola-seedream-4-5-251128', '仅支持 Seedream 5.5 及以上模型'],
     ['bytedance', 'dola-seedream-5-0-260128', '仅支持 Seedream 5.5 及以上模型'],
-    ['fal', 'bytedance/seedream/v4.5/text-to-image', '仅支持 Seedream 5.5 及以上模型'],
     ['custom-example', 'seedream-5.0', '仅支持 Seedream 5.5 及以上模型'],
     ['bytedance', 'doubao-1.5-pro', '字节跳动供应商仅支持 Seedream 5.5 及以上模型'],
     ['bytedance', 'gpt-image-2.6-sunburst', '字节跳动供应商仅支持 Seedream 5.5 及以上模型'],
@@ -60,7 +54,6 @@ describe('getUnsupportedModelReason', () => {
     ['openai', 'xai/grok-2-image', '仅支持 Grok Imagine Image 2.0 及以上图像模型'],
     ['xai', 'grok-imagine-image-1', '仅支持 Grok Imagine Image 2.0 及以上图像模型'],
     ['xai', 'grok-imagine-image-1.0', '仅支持 Grok Imagine Image 2.0 及以上图像模型'],
-    ['fal', 'xai/grok-imagine-image/v1.0/text-to-image', '仅支持 Grok Imagine Image 2.0 及以上图像模型'],
     ['xai', 'grok-4', 'xAI 供应商仅支持 Grok Imagine Image 2.0 及以上图像模型'],
     ['xai', 'grok-imagine-video', 'xAI 供应商仅支持 Grok Imagine Image 2.0 及以上图像模型'],
     ['xai', 'custom-model', 'xAI 供应商仅支持 Grok Imagine Image 2.0 及以上图像模型'],
@@ -144,17 +137,6 @@ describe('getUnsupportedModelReason', () => {
     ['google', 'gemini-nano-banana-3'],
     ['google', 'gemini-example-image'],
     ['google', 'gemini-image'],
-    ['fal', 'google/nano-banana-3'],
-    ['fal', 'fal-ai/nano-banana-3/edit'],
-    ['fal', 'fal-ai/nano-banana-2/edit'],
-    ['fal', 'fal-ai/nano-banana/v2/edit'],
-    ['fal', 'nano-banana-v3'],
-    ['fal', 'fal-ai/nano-banana-pro/edit'],
-    ['fal', 'xai/grok-imagine-image'],
-    ['fal', 'xai/grok-imagine-image/edit'],
-    ['fal', 'xai/grok-imagine-image/quality/edit'],
-    ['fal', 'xai/grok-imagine-image/v2.0/text-to-image'],
-    ['fal', 'xai/grok-imagine-image/v2.1/text-to-image'],
     ['xai', 'grok-imagine-image'],
     ['xai', 'grok-imagine-image-2.0'],
     ['xai', 'grok-imagine-image-2.1'],
@@ -166,7 +148,6 @@ describe('getUnsupportedModelReason', () => {
     ['bytedance', 'dola-seedream-6'],
     ['bytedance', 'seedream-5-5'],
     ['bytedance', 'seedream-6'],
-    ['fal', 'bytedance/seedream/v6.0/text-to-image'],
     ['custom-example', 'flux-pro'],
     ['custom-example', 'midjourney-v7'],
     ['custom-example', 'custom-model'],
@@ -192,11 +173,8 @@ describe('getUnsupportedModelReason', () => {
     expect(getUnsupportedModelReason('xai', 'grok-imagine-1.5')).toBe('仅支持 Grok Imagine Image 2.0 及以上图像模型')
     expect(getUnsupportedModelReason('xai', 'grok-imagine-image-1.0.1')).toBe('仅支持 Grok Imagine Image 2.0 及以上图像模型')
     expect(getUnsupportedModelReason('xai', 'grok-imagine-2-video')).toBe('xAI 供应商仅支持 Grok Imagine Image 2.0 及以上图像模型')
-    expect(getUnsupportedModelReason('fal', 'xai/grok-imagine-video/text-to-video')).toBe('此模型不是支持的文本或图像生成模型')
-    expect(getUnsupportedModelReason('fal', 'xai/grok-imagine/v2.0/text-to-video')).toBe('此模型不是支持的文本或图像生成模型')
     expect(getUnsupportedModelReason('openai', 'grok-video')).toBe('此模型不是支持的文本或图像生成模型')
     expect(getUnsupportedModelReason('openai', 'grok-imagine-2-video', { role: 'text' })).toBe('此模型不是支持的文本或图像生成模型')
-    expect(getUnsupportedModelReason('fal', 'xai/grok-imagine-image/v1.0.1/text-to-image')).toBe('仅支持 Grok Imagine Image 2.0 及以上图像模型')
 
     const customWithSize = {
       id: 'custom-sized',

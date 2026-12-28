@@ -1,12 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_SETTINGS, normalizeSettings } from '../store/settingsSchema'
 import {
-  DEFAULT_FAL_BASE_URL,
-  DEFAULT_FAL_MODEL_LIST,
   DEFAULT_IMAGES_MODEL,
   DEFAULT_OPENAI_PROFILE_ID,
-  createDefaultFalProfile,
   createDefaultOpenAIProfile,
+  normalizeApiProfile,
+  NATIVE_IMAGE_PROVIDERS,
   switchApiProfileProvider,
 } from './profileConfig'
 import {
@@ -74,23 +73,23 @@ describe('mergeImportedSettings', () => {
           apiProxy: false,
         },
         {
-          id: 'imported-fal',
-          name: 'Imported fal',
-          provider: 'fal',
-          baseUrl: DEFAULT_FAL_BASE_URL,
-          apiKey: 'fal-key',
-          model: DEFAULT_FAL_MODEL_LIST,
+          id: 'imported-google',
+          name: 'Imported google',
+          provider: 'google',
+          baseUrl: NATIVE_IMAGE_PROVIDERS.google.baseUrl,
+          apiKey: 'google-key',
+          model: NATIVE_IMAGE_PROVIDERS.google.model,
           timeout: 300,
           apiMode: 'images',
           codexCli: false,
           apiProxy: false,
         },
       ],
-      activeProfileId: 'imported-fal',
+      activeProfileId: 'imported-google',
     })
 
-    expect(merged.profiles.map((profile) => profile.id)).toEqual(['imported-openai', 'imported-fal'])
-    expect(merged.activeProfileId).toBe('imported-fal')
+    expect(merged.profiles.map((profile) => profile.id)).toEqual(['imported-openai', 'imported-google'])
+    expect(merged.activeProfileId).toBe('imported-google')
   })
 
   it('preserves different imported profile IDs with matching connections', () => {
@@ -173,26 +172,26 @@ describe('mergeImportedSettings', () => {
           apiProxy: false,
         },
         {
-          id: 'imported-fal',
-          name: 'Imported fal',
-          provider: 'fal',
-          baseUrl: DEFAULT_FAL_BASE_URL,
-          apiKey: 'fal-key',
-          model: DEFAULT_FAL_MODEL_LIST,
+          id: 'imported-google',
+          name: 'Imported google',
+          provider: 'google',
+          baseUrl: NATIVE_IMAGE_PROVIDERS.google.baseUrl,
+          apiKey: 'google-key',
+          model: NATIVE_IMAGE_PROVIDERS.google.model,
           timeout: 300,
           apiMode: 'images',
           codexCli: false,
           apiProxy: false,
         },
       ],
-      activeProfileId: 'imported-fal',
+      activeProfileId: 'imported-google',
     })
 
     expect(merged.profiles).toHaveLength(3)
     expect(merged.activeProfileId).toBe(DEFAULT_OPENAI_PROFILE_ID)
     expect(merged.profiles[0]).toMatchObject({ apiKey: 'current-key', model: 'current-model' })
     expect(merged.profiles[1]).toMatchObject({ name: 'Imported OpenAI', provider: 'openai', apiKey: 'imported-key' })
-    expect(merged.profiles[2]).toMatchObject({ name: 'Imported fal', provider: 'fal', apiKey: 'fal-key' })
+    expect(merged.profiles[2]).toMatchObject({ name: 'Imported google', provider: 'google', apiKey: 'google-key' })
     expect(new Set(merged.profiles.map((profile) => profile.id)).size).toBe(3)
   })
 
@@ -217,12 +216,12 @@ describe('mergeImportedSettings', () => {
           apiProxy: true,
         },
         {
-          id: 'new-fal',
-          name: 'New fal',
-          provider: 'fal',
-          baseUrl: DEFAULT_FAL_BASE_URL,
-          apiKey: 'fal-key',
-          model: DEFAULT_FAL_MODEL_LIST,
+          id: 'new-google',
+          name: 'New google',
+          provider: 'google',
+          baseUrl: NATIVE_IMAGE_PROVIDERS.google.baseUrl,
+          apiKey: 'google-key',
+          model: NATIVE_IMAGE_PROVIDERS.google.model,
           timeout: 300,
           apiMode: 'images',
           codexCli: false,
@@ -234,7 +233,7 @@ describe('mergeImportedSettings', () => {
     expect(merged.profiles).toHaveLength(3)
     expect(merged.profiles[0]).toMatchObject({ apiKey: 'current-key', model: 'current-model' })
     expect(merged.profiles[1]).toMatchObject({ id: 'duplicate-openai', apiKey: 'current-key', model: 'current-model' })
-    expect(merged.profiles[2]).toMatchObject({ provider: 'fal', apiKey: 'fal-key', model: DEFAULT_FAL_MODEL_LIST })
+    expect(merged.profiles[2]).toMatchObject({ provider: 'google', apiKey: 'google-key', model: NATIVE_IMAGE_PROVIDERS.google.model })
   })
 
   it('preserves an imported custom profile ID when its connection matches an existing profile', () => {
@@ -524,7 +523,7 @@ describe('mergePresetImportedSettings', () => {
       ...previous,
       profiles: [
         ...previous.profiles,
-        createDefaultFalProfile({ id: 'user-profile', name: 'User Profile' }),
+        normalizeApiProfile({ provider: 'google', id: 'user-profile', name: 'User Profile' }),
       ],
     })
     const nextConfig = createConfig('model-v2', 'v2/generate')
@@ -552,7 +551,7 @@ describe('mergePresetImportedSettings', () => {
     const changedAgain = mergeDefaultImportedSettings(repeated.settings, lastConfig, { previousPresetConfig: repeated.presetConfig })
 
     expect(merged.activeProfileId).toBe('source-profile')
-    expect(merged.profiles.map((profile) => profile.model)).toEqual(['later-local-model', DEFAULT_FAL_MODEL_LIST])
+    expect(merged.profiles.map((profile) => profile.model)).toEqual(['later-local-model', NATIVE_IMAGE_PROVIDERS.google.model])
     expect(merged.profiles[0]).toMatchObject({
       id: 'source-profile',
       baseUrl: 'https://later-local.example.com/v1',
@@ -628,7 +627,7 @@ describe('mergePresetImportedSettings', () => {
       ],
     }
     const previous = mergeDefaultImportedSettings(DEFAULT_SETTINGS, previousConfig).settings
-    const user = createDefaultFalProfile({ id: 'user-profile' })
+    const user = normalizeApiProfile({ provider: 'google', id: 'user-profile' })
     const current = normalizeSettings({
       ...previous,
       profiles: [previous.profiles[0], user, previous.profiles[1]],
@@ -737,7 +736,7 @@ describe('mergePresetImportedSettings', () => {
     const initial = mergeDefaultImportedSettings(DEFAULT_SETTINGS, initialConfig)
     const nextConfig = importCustomProviderSettingsFromJson(JSON.stringify({
       customProviders: [],
-      profiles: [{ id: 'source-profile', provider: 'fal' }],
+      profiles: [{ id: 'source-profile', provider: 'google' }],
     }), [], { deploymentConfig: true })
 
     const merged = mergeDefaultImportedSettings(initial.settings, nextConfig, {
@@ -745,9 +744,9 @@ describe('mergePresetImportedSettings', () => {
     }).settings
 
     expect(merged.profiles[0]).toMatchObject({
-      provider: 'fal',
-      baseUrl: DEFAULT_FAL_BASE_URL,
-      model: DEFAULT_FAL_MODEL_LIST,
+      provider: 'google',
+      baseUrl: NATIVE_IMAGE_PROVIDERS.google.baseUrl,
+      model: NATIVE_IMAGE_PROVIDERS.google.model,
     })
   })
 
@@ -866,7 +865,7 @@ describe('mergePresetImportedSettings', () => {
 
   it('keeps the active user profile when updating the deployed config', () => {
     const previous = mergeDefaultImportedSettings(DEFAULT_SETTINGS, createConfig('model-v1', 'old/generate')).settings
-    const userProfile = createDefaultFalProfile({ id: 'user-profile', name: 'User Profile' })
+    const userProfile = normalizeApiProfile({ provider: 'google', id: 'user-profile', name: 'User Profile' })
     const current = normalizeSettings({
       ...previous,
       profiles: [...previous.profiles, userProfile],
@@ -1028,7 +1027,7 @@ describe('mergePresetImportedSettings', () => {
   it('does not import preset profiles dismissed by the user', () => {
     const current = normalizeSettings({
       ...DEFAULT_SETTINGS,
-      profiles: [createDefaultFalProfile({ id: 'user-profile' })],
+      profiles: [normalizeApiProfile({ provider: 'google', id: 'user-profile' })],
       activeProfileId: 'user-profile',
     })
     const merged = mergeDefaultImportedSettings(current, {
@@ -1065,7 +1064,7 @@ describe('mergePresetImportedSettings', () => {
   it('respects a filtered preset provider dismissal when locking is enabled', () => {
     const config = createConfig('preset-model', 'generate')
     const current = mergeDefaultImportedSettings(DEFAULT_SETTINGS, config).settings
-    const user = createDefaultFalProfile({ id: 'user-profile' })
+    const user = normalizeApiProfile({ provider: 'google', id: 'user-profile' })
     const deleted = normalizeSettings({
       ...current,
       customProviders: [],

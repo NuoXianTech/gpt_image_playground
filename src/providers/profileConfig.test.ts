@@ -99,7 +99,7 @@ describe('服务商与设置规整', () => {
   })
 
   it('旧排序中补入 New API，保留用户已有的排序和自定义配置', () => {
-    const order = ['fal', 'sb2api-async', 'xai', 'openai', 'google', 'bytedance']
+    const order = ['sb2api-async', 'xai', 'openai', 'google', 'bytedance']
     expect(settings.normalizeSettings({ providerOrder: order }).providerOrder).toEqual([...order, 'new-api'])
     const sorted = ['new-api', ...order]
     expect(settings.normalizeSettings({ providerOrder: sorted }).providerOrder).toEqual(sorted)
@@ -122,8 +122,8 @@ describe('服务商与设置规整', () => {
     let profile = profiles.createDefaultOpenAIProfile({ apiMode: 'responses', model: 'a, b', selectedModel: 'b' })
     for (const [id, model] of [
       ['google', profiles.NATIVE_IMAGE_PROVIDERS.google.model], ['bytedance', profiles.NATIVE_IMAGE_PROVIDERS.bytedance.model],
-      ['xai', profiles.NATIVE_IMAGE_PROVIDERS.xai.model], ['fal', profiles.DEFAULT_FAL_MODEL_LIST],
-      ['example', defaultModel], ['sb2api-async', defaultModel], ['openai', 'a, b'], ['example', defaultModel],
+      ['xai', profiles.NATIVE_IMAGE_PROVIDERS.xai.model], ['example', profiles.NATIVE_IMAGE_PROVIDERS.xai.model],
+      ['sb2api-async', defaultModel], ['openai', 'a, b'], ['example', profiles.NATIVE_IMAGE_PROVIDERS.xai.model],
     ]) {
       profile = profiles.switchApiProfileProvider(profile, id, id === provider.id ? provider : undefined)
       expect(profile).toMatchObject({ provider: id, model, apiMode: id === 'openai' ? 'responses' : 'images' })
@@ -184,11 +184,11 @@ describe('JSON 导入与部署合并', () => {
 
   it.each([
     ['invalid', 'JSON 格式无效'],
-    [JSON.stringify({ ...manifest, id: 'fal' }), '与内置服务商冲突'],
+    [JSON.stringify({ ...manifest, id: 'new-api' }), '与内置服务商冲突'],
     [JSON.stringify({ customProviders: [manifest, manifest] }), '重复'],
     [JSON.stringify({ ...manifest, submit: { taskIdPath: 'id' } }), '缺少 poll'],
     [JSON.stringify({ profiles: [{ provider: 'missing' }] }), '引用了不存在的自定义服务商'],
-    [JSON.stringify({ profiles: [{ provider: 'openai' }, { provider: 'fal' }] }), '必须且只能有一项'],
+    [JSON.stringify({ profiles: [{ provider: 'openai' }, { provider: 'google' }] }), '必须且只能有一项'],
     [JSON.stringify({ profiles: [{ provider: 'openai', baseUrl: '[link](https://example.com)' }] }), '包含 Markdown 链接'],
   ])('保留导入失败的原因 %s', (json, message) => {
     expect(() => merge.importCustomProviderSettingsFromJson(json, [], { deploymentConfig: true })).toThrow(message)
@@ -199,7 +199,7 @@ describe('JSON 导入与部署合并', () => {
     vi.spyOn(Math, 'random').mockReturnValue(0.25)
     for (const [input, ids, names] of [
       [{ baseUrl: 'https://example.com', model: 'example' }, ['text', 'image', preserveInternalIds ? 'default-openai' : 'openai-imported-9ix-9'], ['Example']],
-      [{ profiles: [config.profiles[0], { id: 'new', provider: 'fal' }] }, ['text', 'image', 'new'], ['Example']],
+      [{ profiles: [config.profiles[0], { id: 'new', provider: 'google' }] }, ['text', 'image', 'new'], ['Example']],
       [{ customProviders: [{ ...manifest, name: 'Updated' }], profiles: config.profiles }, ['text', 'image'], ['Updated']],
     ] as const) {
       const result = merge.mergeImportedSettings(config, input, { preserveInternalIds })
@@ -216,7 +216,7 @@ describe('JSON 导入与部署合并', () => {
     }
     const next = {
       customProviders: [{ ...manifest, name: 'Updated' }],
-      profiles: [{ id: 'image', provider: 'example', name: 'Published' }, { id: 'new', provider: 'fal', isDefault: true }],
+      profiles: [{ id: 'image', provider: 'example', name: 'Published' }, { id: 'new', provider: 'google', isDefault: true }],
     }
     const opts = { lockPresetParams, previousPresetConfig: previous.presetConfig, usedPresetProfileIds: ['text'], dismissedPresetProfileIds: ['new'] }
     const result = merge.mergePresetImportedSettings(current, next, opts)
@@ -274,7 +274,7 @@ it('New API 根地址和版本地址在 JSON 与查询参数导入时复用同�
 
 it.each([
   ['openai', 'v1'], ['google', 'v1beta'], ['xai', 'v1'], ['bytedance', 'v3'],
-  ['new-api', ''], ['sb2api-async', 'v1'], ['fal', ''],
+  ['new-api', ''], ['sb2api-async', 'v1'],
 ])('部署默认配置采用 %s 的地址、模型和能力', async (provider, version) => {
   const params = new URLSearchParams({
     provider, apiUrl: 'https://example.test/relay', apiKey: 'deployment-key',
@@ -285,7 +285,7 @@ it.each([
   const config = await import('./profileConfig')
   const responses = provider === 'openai' || provider === 'new-api'
   const native = provider === 'google' || provider === 'bytedance' || provider === 'xai' ? config.NATIVE_IMAGE_PROVIDERS[provider] : undefined
-  const model = native?.model ?? (provider === 'fal' ? config.DEFAULT_FAL_MODEL_LIST : config.getDefaultModelForMode(responses ? 'responses' : 'images'))
+  const model = native?.model ?? config.getDefaultModelForMode(responses ? 'responses' : 'images')
   expect(config.createDefaultDeploymentProfile()).toMatchObject({
     provider, id: config.DEFAULT_OPENAI_PROFILE_ID, name: '部署配置', apiKey: 'deployment-key',
     baseUrl: 'https://example.test/relay' + (version ? '/' + version : ''), model,
@@ -313,18 +313,18 @@ it('本地升级同时迁移多个保留 ID，并保留服务商顺序、草稿�
 })
 
 it('分享链接中的保留 ID 在合并配置前报错', () => {
-  const raw = { customProviders: [{ id: 'fal', submit: {} }], profiles: [{ provider: 'fal', apiKey: 'example' }] }
+  const raw = { customProviders: [{ id: 'new-api', submit: {} }], profiles: [] }
   expect(() => buildSettingsFromUrlParams(settings.DEFAULT_SETTINGS, new URLSearchParams({ settings: JSON.stringify(raw) })))
-    .toThrow('id「fal」与内置服务商冲突')
+    .toThrow('id「new-api」与内置服务商冲突')
 })
 
 it('恢复缺少或重复 ID 的本地配置时保留显式 ID 和引用', () => {
   const id = profiles.DEFAULT_OPENAI_PROFILE_ID
   const saved = settings.normalizeSettings({ profiles: [
-    { provider: 'openai' }, { id, provider: 'fal' }, { id, provider: 'google' },
+    { provider: 'openai' }, { id, provider: 'google' }, { id, provider: 'xai' },
   ], activeProfileId: id })
   expect(new Set(saved.profiles.map((p) => p.id)).size).toBe(3)
-  expect(settings.getActiveApiProfile(saved).provider).toBe('fal')
+  expect(settings.getActiveApiProfile(saved).provider).toBe('google')
   expect(settings.normalizeSettings(saved)).toEqual(saved)
 })
 
@@ -382,7 +382,7 @@ it.each([false, true])('已发布的 default-openai 切换到 new-api 时保留�
 
 it('预置保留用户改过说明的初始配置', () => {
   const current = { profiles: [profiles.createDefaultOpenAIProfile({ description: '本机配置说明' })] }
-  expect(merge.mergePresetImportedSettings(current, { profiles: [{ provider: 'fal' }] }).settings.profiles[0])
+  expect(merge.mergePresetImportedSettings(current, { profiles: [{ provider: 'google' }] }).settings.profiles[0])
     .toMatchObject({ description: '本机配置说明', provider: 'openai' })
 })
 
@@ -548,42 +548,6 @@ describe('Agent 混合模式与 Gemini 文本/图像自动选择', () => {
     expect(settings.getAgentTextApiProfile(offImage)?.model).toBe('gemini-nano-banana-3')
   })
 
-  it('混合模式不会将 fal、自定义服务商或 Images 模式的第三方图像模型误判为文本模型并替换', () => {
-    const text = profiles.createDefaultOpenAIProfile({ id: 'text', apiMode: 'responses', apiKey: 'sk-key', model: 'gpt-6.2-sol' })
-    const fal = profiles.createDefaultFalProfile({
-      id: 'fal-third-party',
-      apiKey: 'fal-key',
-      model: 'fal-ai/flux-pro/v1.1, google/nano-banana-3',
-      selectedModel: 'fal-ai/flux-pro/v1.1',
-    })
-    const custom = profiles.createDefaultOpenAIProfile({
-      id: 'custom-third-party',
-      provider: manifest.id,
-      apiKey: 'custom-key',
-      model: 'flux-pro, gemini-nano-banana-3',
-      selectedModel: 'flux-pro',
-    })
-    const openaiImages = profiles.createDefaultOpenAIProfile({
-      id: 'openai-third-party',
-      apiMode: 'images',
-      apiKey: 'sk-key',
-      model: 'midjourney-v7, gpt-image-2.6-sunburst',
-      selectedModel: 'midjourney-v7',
-    })
-
-    for (const imageProfile of [fal, custom, openaiImages]) {
-      const hybrid = settings.normalizeSettings({
-        customProviders: [manifest],
-        profiles: [text, imageProfile],
-        activeProfileId: text.id,
-        agentApiConfigMode: 'hybrid',
-        agentTextProfileId: text.id,
-        agentImageProfileId: imageProfile.id,
-      })
-      expect(settings.getAgentImageApiProfile(hybrid)?.model).toBe(imageProfile.selectedModel)
-    }
-  })
-
   it('resolveApiProfileModel 为原生 Gemini 保留流式，并为 Nano Banana 3 保留原生透明背景设置', () => {
     const googleNb3 = profiles.normalizeApiProfile({
       provider: 'google',
@@ -659,7 +623,6 @@ describe('Agent 混合模式与 Gemini 文本/图像自动选择', () => {
     expect(getProfileOptions('google')).toMatchObject({ reasoningEffort: true, streamPartialImages: false, supportsSvgModel: false, supportsSvgOptions: false })
     expect(getProfileOptions('xai')).toMatchObject({ reasoningEffort: false, streamPartialImages: false, supportsSvgModel: false, supportsSvgOptions: false })
     expect(getProfileOptions('bytedance')).toMatchObject({ reasoningEffort: false, streamPartialImages: false, supportsSvgModel: false, supportsSvgOptions: false })
-    expect(getProfileOptions('fal')).toMatchObject({ reasoningEffort: false, streamPartialImages: false, supportsSvgModel: true, supportsSvgOptions: false })
     expect(getProfileOptions('sb2api-async')).toMatchObject({ reasoningEffort: false, streamPartialImages: false, supportsSvgModel: true, supportsSvgOptions: true })
     expect(getProfileOptions('custom-example')).toMatchObject({ reasoningEffort: false, streamPartialImages: false, supportsSvgModel: true, supportsSvgOptions: true })
 
@@ -669,9 +632,6 @@ describe('Agent 混合模式与 Gemini 文本/图像自动选择', () => {
       expect(profiles.getApiProfileDedupKey(withLeftoverSvg)).toBe(profiles.getApiProfileDedupKey(clean))
     }
 
-    const falBase = profiles.normalizeApiProfile({ provider: 'fal', apiKey: 'k' })
-    expect(profiles.getApiProfileDedupKey({ ...falBase, svgModel: 'gpt-6.2-sol' })).not.toBe(profiles.getApiProfileDedupKey(falBase))
-    expect(profiles.getApiProfileDedupKey({ ...falBase, svgReasoningEffort: 'high', reasoningEffort: 'high' })).toBe(profiles.getApiProfileDedupKey(falBase))
   })
 
   it('统一 Agent 文本模型准入与混合模式专用图像模型选择', () => {
@@ -699,4 +659,34 @@ describe('Agent 混合模式与 Gemini 文本/图像自动选择', () => {
     expect(getAgentTextModelUnsupportedReason(openaiResp, 'gpt-4o', 'native')).toContain('不支持过旧的文本模型')
     expect(getHybridPreferredImageModel(openaiResp)).toBeUndefined()
   })
+  it('混合模式不会将 自定义服务商或 Images 模式的第三方图像模型误判为文本模型并替换', () => {
+    const text = profiles.createDefaultOpenAIProfile({ id: 'text', apiMode: 'responses', apiKey: 'sk-key', model: 'gpt-6.2-sol' })
+    const custom = profiles.createDefaultOpenAIProfile({
+      id: 'custom-third-party',
+      provider: manifest.id,
+      apiKey: 'custom-key',
+      model: 'flux-pro, gemini-nano-banana-3',
+      selectedModel: 'flux-pro',
+    })
+    const openaiImages = profiles.createDefaultOpenAIProfile({
+      id: 'openai-third-party',
+      apiMode: 'images',
+      apiKey: 'sk-key',
+      model: 'midjourney-v7, gpt-image-2.6-sunburst',
+      selectedModel: 'midjourney-v7',
+    })
+
+    for (const imageProfile of [custom, openaiImages]) {
+      const hybrid = settings.normalizeSettings({
+        customProviders: [manifest],
+        profiles: [text, imageProfile],
+        activeProfileId: text.id,
+        agentApiConfigMode: 'hybrid',
+        agentTextProfileId: text.id,
+        agentImageProfileId: imageProfile.id,
+      })
+      expect(settings.getAgentImageApiProfile(hybrid)?.model).toBe(imageProfile.selectedModel)
+    }
+  })
+
 })

@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
-  createDefaultFalProfile,
   createDefaultOpenAIProfile,
   DEFAULT_IMAGES_MODEL,
 } from '../providers/profileConfig'
@@ -381,26 +380,6 @@ describe('URL settings params', () => {
     })
   })
 
-  it('creates an OpenAI profile from legacy params even when fal is active', () => {
-    const falProfile = createDefaultFalProfile({ id: 'fal-active', apiKey: 'fal-key' })
-    const current = normalizeSettings({
-      ...DEFAULT_SETTINGS,
-      profiles: [falProfile],
-      activeProfileId: falProfile.id,
-    })
-    const next = normalizeSettings({
-      ...current,
-      ...buildSettingsFromUrlParams(current, new URLSearchParams('apiUrl=https://api.example.com/v1&apiKey=openai-key')),
-    })
-
-    expect(next.profiles).toHaveLength(2)
-    expect(next.profiles.find((profile) => profile.id === next.activeProfileId)).toMatchObject({
-      provider: 'openai',
-      baseUrl: 'https://api.example.com/v1',
-      apiKey: 'openai-key',
-    })
-  })
-
   it('applies the codex CLI query parameter to a requested custom profile', () => {
     const current = normalizeSettings({
       ...DEFAULT_SETTINGS,
@@ -425,21 +404,6 @@ describe('URL settings params', () => {
     expect(next.profiles).toHaveLength(1)
     expect(next.activeProfileId).toBe('custom-profile')
     expect(next.profiles[0]).toEqual({ ...current.profiles[0], apiProxy: true, codexCli: true })
-  })
-
-  it('applies the transparent background method to the active fal profile', () => {
-    const falProfile = createDefaultFalProfile({ id: 'fal-profile' })
-    const current = normalizeSettings({
-      ...DEFAULT_SETTINGS,
-      profiles: [falProfile],
-      activeProfileId: falProfile.id,
-    })
-    const next = normalizeSettings({
-      ...current,
-      ...buildSettingsFromUrlParams(current, new URLSearchParams('transparentBackgroundMethod=local')),
-    })
-
-    expect(next.profiles[0].transparentBackgroundMethod).toBe('local')
   })
 
   it('applies the transparent background method to a requested custom profile', () => {
@@ -965,7 +929,7 @@ describe('URL settings params', () => {
     params.set('settings', JSON.stringify({
       profiles: [{
         id: 'preset-b',
-        provider: 'fal',
+        provider: 'google',
         apiKey: 'json-key',
         model: 'conflicting-model',
       }],
@@ -1148,26 +1112,6 @@ it('锁定预置配置拒绝不同服务商的显式更新，避免写入错误�
 })
 
 describe('全部内置服务商的 URL 配置', () => {
-  it.each([
-    ['openai', 'relay', 'relay/v1'], ['google', 'relay', 'relay/v1beta'], ['xai', 'relay', 'relay/v1'],
-    ['bytedance', 'relay', 'relay/v3'], ['new-api', 'relay/api/v3/', 'relay'],
-    ['sb2api-async', 'relay', 'relay/v1'], ['fal', 'relay///', 'relay'],
-  ])('按 %s 的地址规则定向更新、导入并清理查询参数', (provider, path, expected) => {
-    const base = 'https://example.test/'
-    const initial = normalizeSettings({ profiles: [{ id: 'target', provider: provider === 'openai' ? 'fal' : 'openai', baseUrl: base + path, apiKey: 'saved' }] })
-    const params = new URLSearchParams({ profileId: 'target', provider, keep: '1', apiUrl: base + path })
-    expect(buildSettingsFromUrlParams(initial, params).profiles).toEqual([
-      expect.objectContaining({ id: 'target', provider, baseUrl: base + expected, apiKey: 'saved' }),
-    ])
-    params.delete('profileId')
-    const created = normalizeSettings(buildSettingsFromUrlParams(initial, params))
-    expect(created.profiles.find((item) => item.id === created.activeProfileId)).toMatchObject({ provider, baseUrl: base + expected })
-    params.set('profileId', 'target')
-    params.set('apiKey', 'replacement')
-    expect(buildSettingsFromUrlParams(initial, params).profiles).toMatchObject([{ id: 'target', provider, apiKey: 'replacement' }])
-    clearUrlSettingParams(params)
-    expect(params.toString()).toBe('keep=1')
-  })
 
   it('显式指定同一服务商时规整已有地址，并保留链接省略的字段', () => {
     const current = normalizeSettings({ profiles: [{ id: 'existing', provider: 'new-api', baseUrl: 'https://example.test/relay/v1', model: 'saved' }] })
@@ -1176,14 +1120,14 @@ describe('全部内置服务商的 URL 配置', () => {
   })
 
   it('仅通过 profileId 更新非 Responses 配置的可选项', () => {
-    const current = normalizeSettings({ profiles: [{ id: 'saved', provider: 'fal', model: 'example', apiKey: 'saved-key' }] })
+    const current = normalizeSettings({ profiles: [{ id: 'saved', provider: 'google', model: 'example', apiKey: 'saved-key' }] })
     const next = buildSettingsFromUrlParams(current, new URLSearchParams('profileId=saved&timeout=42&showInModelList=true&transparentBackgroundMethod=local'))
     expect(next.profiles).toEqual([{ ...current.profiles[0], timeout: 42, showInModelList: true, transparentBackgroundMethod: 'local' }])
   })
 
   it.each([false, true])('仅预置模式按目标服务商和参数锁定状态更新，锁定 %s', async (locked) => {
     const urls = await importPresetConfigOnlyUrlSettings({ locked, multiple: true })
-    for (const provider of ['openai', 'google', 'xai', 'bytedance', 'new-api', 'sb2api-async', 'fal']) {
+    for (const provider of ['openai', 'google', 'xai', 'bytedance', 'new-api', 'sb2api-async', 'google']) {
       const current = normalizeSettings({ profiles: [{ id: 'preset-a' }, { id: 'preset-b', provider, apiKey: 'saved', timeout: 120 }] })
       const policy = await import('./presetConfig')
       policy.setPresetConfig({ profiles: current.profiles, customProviders: [] })
@@ -1191,7 +1135,7 @@ describe('全部内置服务商的 URL 配置', () => {
       const patched = urls.buildSettingsFromUrlParams(current, params)
       expect(patched.activeProfileId).toBe('preset-b')
       expect(patched.profiles?.[1]).toMatchObject({ provider, apiKey: 'replacement', timeout: locked ? 120 : 42 })
-      params.set('provider', provider === 'fal' ? 'openai' : 'fal')
+      params.set('provider', provider === 'google' ? 'openai' : 'google')
       expect(urls.buildSettingsFromUrlParams(current, params)).toEqual({})
     }
   })
@@ -1212,7 +1156,6 @@ it.each([false, true])('锁定配置按各服务商的实际端点接受 Key，�
     ['xai', '/custom', '/custom/v1/', '/custom/'],
     ['bytedance', '/custom', '/custom/v3/', '/custom/v1/'],
     ['sb2api-async', '/custom', '/custom/v1/', '/custom/'],
-    ['fal', '/custom', '/custom///', '/custom/v1'],
   ]) {
     const current = normalizeSettings({ profiles: [{ id: 'target', provider, baseUrl: host + path, apiKey: 'saved' }] })
     policy.setPresetConfig({ profiles: current.profiles, customProviders: [] })
@@ -1240,7 +1183,7 @@ it.each([true, false])('仅预置模式用 JSON 的显式 ID 选择唯一目标�
   })
   params.set('apiKey', 'flat-key')
   expect(urls.buildSettingsFromUrlParams(current, params).profiles?.[1].apiKey).toBe('flat-key')
-  for (const profiles of [[{ ...target, id: 'local' }], [target, { id: 'a' }], [target, { id: 'local' }], [{ ...target, provider: 'fal' }]]) {
+  for (const profiles of [[{ ...target, id: 'local' }], [target, { id: 'a' }], [target, { id: 'local' }], [{ ...target, provider: 'google' }]]) {
     params.set('settings', JSON.stringify({ profiles }))
     expect(urls.buildSettingsFromUrlParams(current, params)).toEqual({})
   }

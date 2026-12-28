@@ -90,18 +90,13 @@ export default function TaskParamSummary({ task, slot, imageSize, isAgentTask }:
     { label: t('taskParamSummary.frameDuration'), visible: gif && supportsTaskParam(task, 'frame_duration_ms'), value: textValue(<>{params.frame_duration_ms} ms</>) },
     {
       label: t('common.compression'),
-      visible: fields.output_compression && task.apiProvider !== 'fal' && supportsOutputCompression(params.output_format) &&
+      visible: fields.output_compression && supportsOutputCompression(params.output_format) &&
         (supportsTaskParam(task, 'output_compression') || actual.output_compression != null),
       value: responseValue('output_compression'),
     },
     {
-      label: t('common.moderation'), visible: fields.moderation && task.apiProvider !== 'fal' && (supportsTaskParam(task, 'moderation') || actual.moderation !== undefined),
+      label: t('common.moderation'), visible: fields.moderation && (supportsTaskParam(task, 'moderation') || actual.moderation !== undefined),
       value: responseValue('moderation'),
-    },
-    {
-      label: t('common.safetyTolerance'),
-      visible: Boolean(fields.safety_tolerance) && supportsTaskParam(task, 'safety_tolerance') && Boolean(params.safety_tolerance),
-      value: textValue(params.safety_tolerance),
     },
     {
       label: t('common.count'), visible: !isAgentTask,

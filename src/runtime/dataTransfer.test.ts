@@ -1,7 +1,8 @@
+import { normalizeApiProfile } from '../providers/profileConfig'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_PARAMS } from '../types'
 import type { AgentConversation, TaskRecord } from '../types'
-import { createDefaultFalProfile, createDefaultOpenAIProfile } from '../providers/profileConfig'
+import { createDefaultOpenAIProfile } from '../providers/profileConfig'
 import { DEFAULT_SETTINGS, normalizeSettings } from '../store/settingsSchema'
 import { getSelectedImageMentionLabel } from '../lib/promptImageMentions'
 import { hasActiveDataOperations } from '../lib/dataOperations'
@@ -18,10 +19,6 @@ vi.mock('../providers/registry', async (importOriginal) => ({
   ...await importOriginal<typeof import('../providers/registry')>(),
   ...(await import('../test/storeTestHarness')).registryMock,
 }))
-vi.mock('../providers/fal', async (importOriginal) => ({
-  ...await importOriginal<typeof import('../providers/fal')>(),
-  ...(await import('../test/storeTestHarness')).falMock,
-}))
 vi.mock('../lib/transparentImage', async () => (await import('../test/storeTestHarness')).transparentImageMock)
 vi.mock('../lib/agentApi', async (importOriginal) => ({
   ...await importOriginal<typeof import('../lib/agentApi')>(),
@@ -33,7 +30,6 @@ vi.mock('../lib/browserNotification', async (importOriginal) => ({
 }))
 
 import { clearAgentConversations, clearImages, clearTasks, commitTaskDeletion, deleteImage as deleteDbImage, getAllAgentConversations, getAllImageIds, getAllTasks, getImage, getStoredImageThumbnail, putAgentConversation, putImage, putImageThumbnail, putTask as putDbTask, updateAgentConversations } from '../lib/db'
-import { getFalQueuedImageResult } from '../providers/fal'
 import { clearData, deleteAgentConversation, deleteAgentRound, editAgentRoundMessage, exportData, getPersistedState, getTaskApiProfile, importData, initStore, setPresetImportedSettings, useStore } from '../store'
 import { agentConversation, deferred, imageA, imageB, importFile, resetStoreTestState, task } from '../test/storeTestHarness'
 
@@ -120,10 +116,10 @@ it('exports only existing images referenced by persisted tasks or agent conversa
 describe('data operation locking', () => {
   it('detects running and recoverable work before import or export', () => {
     expect(hasActiveDataOperations([task({ status: 'running' })], [])).toBe(true)
-    const reconnecting = task({ status: 'error', apiProvider: 'fal', falRequestId: 'example-id', falEndpoint: 'example/queue', falRecoverable: true })
+    const reconnecting = task({ status: 'error', apiProvider: 'google', asyncJob: { kind: 'custom', jobId: 'example-id', recoverable: true } })
     expect(hasActiveDataOperations([reconnecting], [])).toBe(true)
     expect(hasActiveDataOperations([{ ...reconnecting, status: 'done' }], [])).toBe(false)
-    expect(hasActiveDataOperations([{ ...reconnecting, falEndpoint: undefined }], [])).toBe(false)
+    expect(hasActiveDataOperations([{ ...reconnecting, asyncJob: undefined }], [])).toBe(false)
     expect(hasActiveDataOperations([], [agentConversation({
       rounds: [{
         id: 'round-a',
@@ -207,7 +203,7 @@ describe('agent conversation persistence', () => {
     const profile = { id: 'legacy', provider: 'new-api', model: 'example', apiKey: 'example', baseUrl: 'https://example.test/v1' }
     const restored = normalizePersistedState({ settings: { customProviders: [provider], profiles: [profile] } }, useStore.getState(), 100)!.state
     useStore.setState(restored)
-    await putDbTask(task({ id: 'legacy-job', apiProvider: 'new-api', apiProfileId: profile.id, apiModel: profile.model, status: 'running', customTaskId: '123' }))
+    await putDbTask(task({ id: 'legacy-job', apiProvider: 'new-api', apiProfileId: profile.id, apiModel: profile.model, status: 'running', asyncJob: { kind: 'custom', jobId: '123', recoverable: false } }))
     const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ status: 'failed' }))
     try {
       await initStore()
@@ -274,32 +270,6 @@ describe('agent conversation persistence', () => {
       expect(useStore.getState().pendingProfileReferences).toBeUndefined()
       await setPresetImportedSettings(deployment)
       expect(write).toHaveBeenCalledTimes(1)
-    } finally {
-      setPresetConfig(null)
-    }
-  })
-
-  it('异步任务等部署预置就绪后才用迁移后的配置恢复', async () => {
-    await clearTasks()
-    const local = createDefaultFalProfile({ id: 'default-openai', apiKey: 'saved', baseUrl: 'https://local.example.test' })
-    const preset = { profiles: [createDefaultOpenAIProfile({ isDefault: true })], customProviders: [] }
-    useStore.setState({ settings: normalizeSettings({ profiles: [local] }), previousPresetConfig: null })
-    await putDbTask(task({ apiProvider: 'fal', apiProfileId: local.id, status: 'running',
-      asyncJob: { kind: 'fal', jobId: 'job', endpoint: 'example/image', recoverable: true } }))
-    const poll = vi.mocked(getFalQueuedImageResult)
-    poll.mockClear()
-    try {
-      await initStore(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 10))
-        expect(poll).not.toHaveBeenCalled()
-        setPresetConfig(preset)
-        await setPresetImportedSettings(preset)
-      })
-      await vi.waitFor(() => expect(poll).toHaveBeenCalledTimes(1))
-      const [profile] = poll.mock.calls[0]
-      expect(profile.id).toBe(useStore.getState().tasks[0].apiProfileId)
-      expect(profile).toMatchObject({ provider: 'fal', apiKey: 'saved', baseUrl: local.baseUrl })
-      expect(profile.id).not.toBe(local.id)
     } finally {
       setPresetConfig(null)
     }
@@ -730,25 +700,6 @@ describe('data import', () => {
     expect(stored.find((item) => item.id === invalid.id)?.startedAt).toBeUndefined()
   })
 
-  it('导入旧版 ZIP 时迁移 fal 和自定义异步回执', async () => {
-    const records = [
-      task({ id: 'fal', apiProvider: 'fal', falRequestId: 'first', falEndpoint: 'example/queue', falRecoverable: true }),
-      task({ id: 'custom', apiProvider: 'custom-example', customTaskId: 'second', customRecoverable: true }),
-    ]
-    expect(await importData(importFile({
-      version: 3, exportedAt: new Date(0).toISOString(), tasks: records, imageFiles: {},
-    }), { importConfig: false, importTasks: true })).toBe(true)
-    const saved = await getAllTasks()
-    for (const tasks of [saved, useStore.getState().tasks]) {
-      const fal = tasks.find((item) => item.id === 'fal')!
-      const custom = tasks.find((item) => item.id === 'custom')!
-      expect(fal.asyncJob).toEqual({ kind: 'fal', jobId: 'first', endpoint: 'example/queue', recoverable: false })
-      expect(custom.asyncJob).toEqual({ kind: 'custom', jobId: 'second', recoverable: false })
-      expect(fal).not.toHaveProperty('falRequestId')
-      expect(custom).not.toHaveProperty('customTaskId')
-    }
-  })
-
   it('导入旧备份时清理尺寸类响应字段并持久化，保留请求参数', async () => {
     const source = task({
       id: 'imported-size', params: { ...DEFAULT_PARAMS, size: '1024x1024', resolution: '1K' },
@@ -1120,7 +1071,7 @@ describe('data import', () => {
 
   it('preserves imported task references when restoring config into a non-empty workspace', async () => {
     await clearTasks()
-    const localProfile = createDefaultFalProfile({ id: 'local-profile', apiKey: 'local-key' })
+    const localProfile = normalizeApiProfile({ provider: 'google', id: 'local-profile', apiKey: 'local-key' })
     const provider = { id: 'backup-provider', name: 'Backup Provider', submit: { path: 'generate' } }
     const profile = createDefaultOpenAIProfile({ id: 'backup-profile', provider: provider.id, apiKey: 'backup-key' })
     const importedTask = task({ id: 'backup-task', apiProfileId: profile.id, apiProvider: provider.id })

@@ -6,6 +6,8 @@ export function readSiteSettings(db: DatabaseSync): SiteSettings {
   return {
     name: row.name as string,
     allowRegistration: Boolean(row.allow_registration),
+    emailEnabled: Boolean(row.smtp_host && row.smtp_from),
+    requireEmailVerification: db.prepare("SELECT value FROM app_meta WHERE key = 'email_verification_required'").get()?.value === 'true',
     smtp: {
       host: row.smtp_host as string,
       port: row.smtp_port as number,

@@ -1,0 +1,84 @@
+// @vitest-environment jsdom
+
+import { act } from 'react'
+import { createRoot } from 'react-dom/client'
+import type { Root } from 'react-dom/client'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import type { AccountSession, SiteSettings } from '../../types'
+import { setLanguage } from '../../lib/i18n'
+import { useSiteSettings } from '../../lib/siteSettings'
+import { useStore } from '../../store'
+import SiteSettingsTab from './SiteSettingsTab'
+
+const session: AccountSession = { user: { id: 'admin', email: 'admin@example.com', name: '管理员', role: 'admin', status: 'active', createdAt: 1 }, csrfToken: 'csrf-token', bootstrapRequired: false }
+const initialSite = useSiteSettings.getState()
+const initialStore = useStore.getState()
+let settings: SiteSettings
+let root: Root
+let app: HTMLDivElement
+
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  setLanguage('zh-CN')
+  settings = { name: 'Site', allowRegistration: true, emailEnabled: true, requireEmailVerification: false, smtp: { host: 'smtp.example.com', port: 587, secure: false, username: 'mail-user', from: 'sender@example.com', hasPassword: true } }
+  vi.stubGlobal('fetch', vi.fn(async (url, opts) => {
+    if (url === '/api/admin/mail/test') return Response.json({ ok: true })
+    if (opts?.method === 'POST') settings = { ...JSON.parse(opts.body as string), emailEnabled: true }
+    return Response.json(settings)
+  }))
+  app = document.createElement('div')
+  document.body.append(app)
+  root = createRoot(app)
+})
+
+afterEach(() => {
+  act(() => root.unmount())
+  app.remove()
+  useSiteSettings.setState(initialSite, true)
+  useStore.setState(initialStore, true)
+  vi.unstubAllGlobals()
+})
+
+function editInput(input: HTMLInputElement, value: string) {
+  act(() => {
+    input.focus()
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value)
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+}
+
+it('测试邮件使用已保存配置，改动后先保存，更换收件邮箱不使配置变脏', async () => {
+  await act(async () => root.render(<SiteSettingsTab session={session} refresh={0} onSessionChange={vi.fn()} />))
+  const send = Array.from(app.querySelectorAll('button')).find((button) => button.textContent === '发送测试邮件')!
+  expect(send.disabled).toBe(false)
+  const host = app.querySelector<HTMLInputElement>('input[placeholder="smtp.example.com"]')!
+  editInput(host, 'other.example.com')
+  expect(send.disabled).toBe(true)
+  await act(async () => app.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+  expect(send.disabled).toBe(false)
+  const emails = app.querySelectorAll<HTMLInputElement>('input[type="email"]')
+  const recipient = emails[emails.length - 1]
+  editInput(recipient, 'test@example.com')
+  expect(send.disabled).toBe(false)
+  await act(async () => send.click())
+  expect(fetch).toHaveBeenLastCalledWith('/api/admin/mail/test', expect.objectContaining({ body: JSON.stringify({ email: 'test@example.com', language: 'zh-CN' }), headers: expect.objectContaining({ 'X-CSRF-Token': 'csrf-token' }) }))
+  expect(app.textContent).toContain('测试邮件已提交')
+})
+
+it('注册验证开关需要保存，失败时显示错误并保留配置', async () => {
+  const change = vi.fn()
+  await act(async () => root.render(<SiteSettingsTab session={session} refresh={0} onSessionChange={change} />))
+  const toggle = app.querySelector<HTMLButtonElement>('[role="switch"][aria-label="注册时验证邮箱"]')!
+  expect(toggle.parentElement?.parentElement?.querySelector('[data-selectable-text]')).toBeNull()
+  act(() => toggle.click())
+  expect(toggle.getAttribute('aria-checked')).toBe('true')
+  expect(Array.from(app.querySelectorAll('button')).find((button) => button.textContent === '发送测试邮件')!.disabled).toBe(true)
+  await act(async () => app.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+  expect(useSiteSettings.getState().settings?.requireEmailVerification).toBe(true)
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json({ error: 'mail_delivery_failed' }, { status: 502 }))
+  await act(async () => Array.from(app.querySelectorAll('button')).find((button) => button.textContent === '发送测试邮件')!.click())
+  expect(useStore.getState().toast?.message).toContain('邮件发送失败')
+  expect(app.querySelector('[role="alert"]')).toBeNull()
+  expect(toggle.getAttribute('aria-checked')).toBe('true')
+  expect(change).not.toHaveBeenCalled()
+})

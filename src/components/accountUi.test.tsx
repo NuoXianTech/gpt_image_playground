@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { act } from 'react'
+import { createPortal } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import type { Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -13,10 +14,11 @@ import AuthModal from './AuthModal'
 import Header from './Header'
 import SettingsModal from './SettingsModal'
 import UserManagement from './admin/UserManagement'
+import Toast from './Toast'
 
 const user: AccountUser = { id: 'admin', email: 'admin@example.com', name: '管理员', role: 'admin', status: 'active', createdAt: 1 }
 const session: AccountSession = { user, csrfToken: 'csrf-token', bootstrapRequired: false }
-const site = { name: '测试站点', announcement: '', allowRegistration: true }
+const site = { name: '测试站点', announcement: '', allowRegistration: true, emailEnabled: false, requireEmailVerification: false }
 const initialAccount = useAccount.getState()
 const initialStore = useStore.getState()
 const initialSite = useSiteSettings.getState()
@@ -60,7 +62,7 @@ function editInput(input: HTMLInputElement, value: string) {
 it('从账号设置打开登录弹窗，Escape 只关闭顶层弹窗，登录后共享账号状态', async () => {
   await act(async () => {
     useStore.getState().setShowSettings(true)
-    root.render(<><SettingsModal /><AuthModal /></>)
+    root.render(<><SettingsModal /><AuthModal />{createPortal(<Toast />, document.body)}</>)
   })
   const login = Array.from(dialogs.querySelectorAll('button')).find((button) => button.textContent === '登录')!
   expect(dialogs.textContent).toContain('请登录或注册')
@@ -82,7 +84,9 @@ it('从账号设置打开登录弹窗，Escape 只关闭顶层弹窗，登录后
   editInput(dialogs.querySelector<HTMLInputElement>('input[type="password"]')!, 'a-valid-password')
   vi.mocked(fetch).mockResolvedValueOnce(Response.json({ error: 'invalid_credentials' }, { status: 401 }))
   await act(async () => dialogs.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
-  expect(dialogs.querySelector('[role="alert"]')?.textContent).toBe('邮箱或密码不正确')
+  expect(useStore.getState().toast?.message).toBe('邮箱或密码不正确')
+  expect(document.body.querySelector('[role="alert"]')?.textContent).toBe('邮箱或密码不正确')
+  expect(dialogs.querySelector('[role="alert"]')).toBeNull()
   expect(dialogs.children).toHaveLength(2)
 
   vi.mocked(fetch).mockResolvedValueOnce(Response.json(session))
@@ -166,7 +170,7 @@ it('登录和注册共用弹窗，注册请求期间阻止关闭，成功后关�
     useAccount.getState().openAuth('login')
     root.render(<AuthModal />)
   })
-  act(() => Array.from(dialogs.querySelectorAll('button')).find((button) => button.textContent === '没有账号？注册')!.click())
+  act(() => Array.from(dialogs.querySelectorAll('button')).find((button) => button.textContent === '注册账号')!.click())
   expect(dialogs.querySelector('h2')?.textContent).toBe('注册')
   editInput(dialogs.querySelector<HTMLInputElement>('input[type="email"]')!, 'new@example.com')
   editInput(dialogs.querySelector<HTMLInputElement>('input[type="password"]')!, 'a-valid-password')
@@ -182,12 +186,79 @@ it('登录和注册共用弹窗，注册请求期间阻止关闭，成功后关�
   expect(app.hasAttribute('inert')).toBe(false)
 })
 
+it('注册邮箱验证复用输入框和按钮，发送后倒计时，提交包含验证码', async () => {
+  useSiteSettings.setState({ settings: { ...site, emailEnabled: true, requireEmailVerification: true } })
+  await act(async () => { useAccount.getState().openAuth('register'); root.render(<AuthModal />) })
+  editInput(dialogs.querySelector<HTMLInputElement>('input[type="email"]')!, 'new@example.com')
+  editInput(dialogs.querySelector<HTMLInputElement>('input[type="password"]')!, 'a-valid-password')
+  const send = Array.from(dialogs.querySelectorAll('button')).find((button) => button.textContent === '获取验证码')!
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json({ ok: true }))
+  await act(async () => send.click())
+  expect(send.disabled).toBe(true)
+  expect(send.textContent).toContain('秒后重发')
+  expect(dialogs.textContent).toContain('验证码已发送')
+  expect(fetch).toHaveBeenLastCalledWith('/api/auth/email-code', expect.objectContaining({ body: JSON.stringify({ email: 'new@example.com', purpose: 'register', language: 'zh-CN' }) }))
+  editInput(dialogs.querySelector<HTMLInputElement>('input[autocomplete="one-time-code"]')!, '12345678')
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json(session))
+  await act(async () => dialogs.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+  expect(fetch).toHaveBeenLastCalledWith('/api/auth/register', expect.objectContaining({ body: JSON.stringify({ email: 'new@example.com', password: 'a-valid-password', code: '12345678' }) }))
+  expect(dialogs.children).toHaveLength(0)
+})
+
+it('忘记密码在共享弹窗中完成，发送提示不泄露账号，重置后返回登录', async () => {
+  useSiteSettings.setState({ settings: { ...site, emailEnabled: true } })
+  await act(async () => { useAccount.getState().openAuth('login'); root.render(<AuthModal />) })
+  act(() => Array.from(dialogs.querySelectorAll('button')).find((button) => button.textContent === '忘记密码')!.click())
+  expect(dialogs.querySelector('h2')?.textContent).toBe('重置密码')
+  expect(dialogs.querySelector('form')?.noValidate).toBe(true)
+  editInput(dialogs.querySelector<HTMLInputElement>('input[type="email"]')!, 'user@example.com')
+  editInput(dialogs.querySelector<HTMLInputElement>('input[type="password"]')!, 'replacement-password')
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json({ ok: true }))
+  await act(async () => Array.from(dialogs.querySelectorAll('button')).find((button) => button.textContent === '获取验证码')!.click())
+  expect(dialogs.textContent).toContain('如果该邮箱已注册且账号正常')
+  editInput(dialogs.querySelector<HTMLInputElement>('input[autocomplete="one-time-code"]')!, '12345678')
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json({ ok: true }))
+  await act(async () => dialogs.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+  expect(fetch).toHaveBeenLastCalledWith('/api/auth/reset-password', expect.objectContaining({ body: JSON.stringify({ email: 'user@example.com', password: 'replacement-password', code: '12345678' }) }))
+  expect(dialogs.textContent).toContain('密码已重置，请使用新密码登录')
+  expect(useAccount.getState().session).toBeNull()
+  act(() => Array.from(dialogs.querySelectorAll('button')).find((button) => button.textContent === '登录')!.click())
+  expect(dialogs.querySelector('h2')?.textContent).toBe('登录')
+})
+
+it('账号设置验证邮箱，验证弹窗绑定已登录邮箱并携带 CSRF，关闭后刷新状态', async () => {
+  let verified = false
+  useSiteSettings.setState({ settings: { ...site, emailEnabled: true } })
+  vi.mocked(fetch).mockImplementation(async (url) => {
+    if (url === '/api/auth/email') return Response.json({ verified, available: true })
+    if (url === '/api/auth/email/verify') verified = true
+    return Response.json({ ok: true })
+  })
+  await act(async () => {
+    useAccount.getState().setSession(session)
+    useStore.getState().setShowSettings(true, 'account')
+    root.render(<><SettingsModal /><AuthModal /></>)
+  })
+  expect(dialogs.textContent).toContain('邮箱未验证')
+  act(() => Array.from(dialogs.querySelectorAll('button')).find((button) => button.textContent === '验证邮箱')!.click())
+  const email = dialogs.querySelector<HTMLInputElement>('input[type="email"]')!
+  expect(email.readOnly).toBe(true)
+  expect(email.value).toBe(user.email)
+  expect(dialogs.querySelector('input[type="password"]')).toBeNull()
+  editInput(dialogs.querySelector<HTMLInputElement>('input[autocomplete="one-time-code"]')!, '12345678')
+  await act(async () => dialogs.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+  expect(fetch).toHaveBeenLastCalledWith('/api/auth/email/verify', expect.objectContaining({ body: JSON.stringify({ code: '12345678' }), headers: expect.objectContaining({ 'X-CSRF-Token': session.csrfToken }) }))
+  await act(async () => Array.from(dialogs.querySelectorAll('button')).find((button) => button.textContent === '关闭')!.click())
+  expect(dialogs.textContent).toContain('邮箱已验证')
+  expect(dialogs.children).toHaveLength(1)
+})
+
 it.each([
   { email: '', password: '', mode: 'login' as const, error: '请输入邮箱' },
   { email: 'invalid', password: 'a-valid-password', mode: 'login' as const, error: '请输入有效的邮箱地址' },
   { email: 'member@example.com', password: '', mode: 'login' as const, error: '请输入密码' },
   { email: 'member@example.com', password: 'short', mode: 'register' as const, error: '12–128 字符' },
-])('登录注册使用页面校验提示：$error', async (value) => {
+])('登录注册使用 Toast 校验提示：$error', async (value) => {
   await act(async () => { useAccount.getState().openAuth(value.mode); root.render(<AuthModal />) })
   const form = dialogs.querySelector('form')!
   const email = dialogs.querySelector<HTMLInputElement>('input[type="email"]')!
@@ -200,7 +271,8 @@ it.each([
   editInput(email, value.email)
   editInput(password, value.password)
   await act(async () => form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
-  expect(dialogs.querySelector('[role="alert"]')?.textContent).toBe(value.error)
+  expect(useStore.getState().toast?.message).toBe(value.error)
+  expect(dialogs.querySelector('[role="alert"]')).toBeNull()
   expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).startsWith('/api/auth/'))).toBe(false)
 })
 
@@ -242,7 +314,31 @@ it('过期会话退出时清除本地账号，用户可以再次登录', async (
   await useAccount.getState().logout()
   expect(useAccount.getState().session).toBeNull()
   expect(useAccount.getState().busy).toBe(false)
-  expect(useAccount.getState().error).toBe('')
+  expect(useStore.getState().toast).toBeNull()
+})
+
+it('登录弹窗中的注册账号和忘记密码共用一行，注册仍可返回登录', async () => {
+  useSiteSettings.setState({ settings: { ...site, emailEnabled: true } })
+  await act(async () => { useAccount.getState().openAuth('login'); root.render(<AuthModal />) })
+  const register = Array.from(dialogs.querySelectorAll('button')).find((button) => button.textContent === '注册账号')!
+  const recover = Array.from(dialogs.querySelectorAll('button')).find((button) => button.textContent === '忘记密码')!
+  expect(register.parentElement).toBe(recover.parentElement)
+  expect(register.parentElement?.classList.contains('flex')).toBe(true)
+  act(() => register.click())
+  expect(dialogs.textContent).not.toContain('忘记密码')
+  expect(Array.from(dialogs.querySelectorAll('button')).some((button) => button.textContent === '已有账号？登录')).toBe(true)
+})
+
+it('账号连接与退出失败使用共享 Toast，保留已登录账号', async () => {
+  vi.mocked(fetch).mockRejectedValueOnce(new TypeError('Failed to fetch'))
+  await useAccount.getState().load(true)
+  expect(useStore.getState().toast).toMatchObject({ type: 'error', message: '无法连接服务，请检查网络后重试' })
+  useAccount.getState().setSession(session)
+  vi.mocked(fetch).mockRejectedValueOnce(new TypeError('Failed to fetch'))
+  await useAccount.getState().logout()
+  expect(useStore.getState().toast?.type).toBe('error')
+  expect(useAccount.getState().session).toEqual(session)
+  expect(useAccount.getState().busy).toBe(false)
 })
 
 it('用户列表可快捷停用和启用，请求期间阻止重复操作并禁止停用自己', async () => {
@@ -279,7 +375,7 @@ it('快捷停用失败保留用户状态并显示服务端错误', async () => {
   const disable = app.querySelector<HTMLButtonElement>('button[aria-label="停用 member@example.com"]')!
   vi.mocked(fetch).mockResolvedValueOnce(Response.json({ error: 'last_admin' }, { status: 403 }))
   await act(async () => disable.click())
-  expect(app.querySelector('[role="alert"]')?.textContent).toBe('需要保留至少一个正常的管理员')
+  expect(useStore.getState().toast?.message).toBe('需要保留至少一个正常的管理员')
   expect(disable.disabled).toBe(false)
   expect(app.querySelector('tbody')?.textContent).toContain('正常')
   expect(app.querySelector('button[aria-label="启用 member@example.com"]')).toBeNull()

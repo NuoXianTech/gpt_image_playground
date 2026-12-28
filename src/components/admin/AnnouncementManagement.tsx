@@ -22,7 +22,7 @@ function AnnouncementPreview({ item, onClose }: { item: ManagedAnnouncement; onC
 export default function AnnouncementManagement({ session, refresh, onSessionChange }: { session: AccountSession; refresh: number; onSessionChange: (session: AccountSession | null) => void }) {
   const [items, setItems] = useState<ManagedAnnouncement[]>([])
   const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
+  const showToast = useStore((s) => s.showToast)
   const [revision, setRevision] = useState(0)
   const [editing, setEditing] = useState<{ item: ManagedAnnouncement | null } | null>(null)
   const [preview, setPreview] = useState<ManagedAnnouncement | null>(null)
@@ -32,28 +32,26 @@ export default function AnnouncementManagement({ session, refresh, onSessionChan
   useEffect(() => {
     const controller = new AbortController()
     setLoading(true)
-    setError('')
     void adminRequest<ManagedAnnouncement[]>('admin/announcements', { signal: controller.signal })
       .then(setItems)
       .catch((err: unknown) => {
         if (controller.signal.aborted) return
         if (err instanceof AdminApiError && err.status === 401) onSessionChange(null)
-        setError(adminErrorMessage(err))
+        showToast(adminErrorMessage(err), 'error')
       })
       .finally(() => { if (!controller.signal.aborted) setLoading(false) })
     return () => controller.abort()
-  }, [refresh, revision, onSessionChange])
+  }, [refresh, revision, onSessionChange, showToast])
 
   const change = async (item: ManagedAnnouncement, remove = false) => {
     if (busyId || loading) return
     setBusyId(item.id)
-    setError('')
     try {
       await adminRequest(`admin/announcements/${encodeURIComponent(item.id)}${remove ? '/delete' : ''}`, { body: remove ? {} : { enabled: !item.enabled }, csrfToken: session.csrfToken ?? undefined })
       setRevision((value) => value + 1)
     } catch (err) {
       if (err instanceof AdminApiError && err.status === 401) onSessionChange(null)
-      setError(adminErrorMessage(err))
+      showToast(adminErrorMessage(err), 'error')
     } finally { setBusyId(null) }
   }
 
@@ -62,7 +60,6 @@ export default function AnnouncementManagement({ session, refresh, onSessionChan
       <p className="text-sm text-fg-muted">{t('admin.announcement.description')}</p>
       <Button variant="primary" disabled={loading || busyId !== null} onClick={() => setEditing({ item: null })}>{t('admin.announcement.create')}</Button>
     </div>
-    {error && <p role="alert" className="rounded-xl bg-tint-red px-4 py-3 text-sm text-tone-red">{error}</p>}
     {loading && <p role="status" className="text-sm text-fg-muted">{t('admin.loading')}</p>}
     {items.length ? items.map((item) => <article key={item.id} className={`${SETTING_CARD_CLASS} space-y-4`}>
       <div className="flex flex-wrap items-center justify-between gap-3"><h3 className="min-w-0 break-words text-sm font-semibold text-fg">{item.title}</h3><span className={`rounded-lg px-2 py-1 text-xs ${item.enabled ? 'bg-tint-green text-tone-green' : 'bg-fill text-fg-muted'}`}>{t(item.enabled ? 'admin.announcement.enabled' : 'admin.announcement.disabled')}</span></div>

@@ -29,17 +29,6 @@ describe('parseImportLink', () => {
     }
   })
 
-  it('识别应用生成的无地址、无 Key 的 fal 配置链接', () => {
-    const profile = normalizeSettings({ profiles: [{ provider: 'fal', baseUrl: '', model: 'example/image' }] }).profiles[0]
-    const url = createProfileImportUrl('https://example.test/', profile, undefined, {
-      includeApiKey: false, useNewApiAddress: false, useNewApiKey: false, useNewApiModel: false,
-    })
-    const params = parseImportLink(url)
-    expect(params?.get('apiUrl')).toBe('')
-    expect(params?.has('apiKey')).toBe(false)
-    expect(params?.get('model')).toBe('example/image')
-  })
-
   it('普通网址和文本不视为导入链接', () => {
     for (const text of [
       '',
@@ -48,9 +37,9 @@ describe('parseImportLink', () => {
       'https://www.google.com/search?q=apiUrl',
       'https://example.com/?model=gpt-4',
       'https://example.com/?provider=google',
-      'https://example.com/?provider=fal&topic=art',
-      'https://example.com/?provider=fal&apiUrl=&model=%20',
-      'https://example.com/?provider=fal&apiKey=',
+      'https://example.com/?provider=google&topic=art',
+      'https://example.com/?provider=google&apiUrl=&model=%20',
+      'https://example.com/?provider=google&apiKey=',
       'https://example.com/?provider=google&model=gemini-example',
       'https://example.com/?provider=other&model=example',
       'https://example.com/?apiKey=sk-1',
@@ -122,8 +111,6 @@ describe('describeImportLink', () => {
     ['google', 'https://example.test/relay', 'https://example.test/relay/v1beta'],
     ['bytedance', 'https://example.test/api', 'https://example.test/api/v3'],
     ['new-api', 'https://example.test/tenant/api/v3', 'https://example.test/tenant'],
-    ['fal', 'https://example.test/relay/', 'https://example.test/relay'],
-    ['fal', '', 'https://fal.run'],
   ])('确认框按 %s 的地址规则展示 %s', (provider, baseUrl, expected) => {
     const params = new URLSearchParams({ settings: JSON.stringify({ profiles: [{ provider, baseUrl, name: '示例' }] }) })
     expect(row(describeImportLink(params, current()), '新增配置「示例」', 'API 地址')?.after?.text).toBe(expected)
@@ -325,8 +312,8 @@ describe('describeImportLink', () => {
     const profile = { id: 'p0', name: 'P0', provider: 'openai', baseUrl: 'https://p0.example.com/v1', model: 'm0' }
     const base = current()
     const settings = normalizeSettings({ ...base, profiles: [...base.profiles, profile] })
-    const toFal = describeImportLink(parseImportLink(settingsLink({ profiles: [{ ...profile, provider: 'fal' }] }))!, settings)
-    expect(row(toFal, '修改配置「P0」', '服务商类型')).toEqual({ label: '服务商类型', before: { text: 'OpenAI', fixed: true }, after: { text: 'fal.ai', fixed: true } })
+    const toGoogle = describeImportLink(parseImportLink(settingsLink({ profiles: [{ ...profile, provider: 'google', model: 'gemini-nano-banana-3' }] }))!, settings)
+    expect(row(toGoogle, '修改配置「P0」', '服务商类型')).toEqual({ label: '服务商类型', before: { text: 'OpenAI', fixed: true }, after: { text: 'Google', fixed: true } })
     const provider = { id: 'cp-1', name: '服务商 X', template: 'openai-compatible', baseUrl: 'https://x.example.com/v1' }
     const toCustom = describeImportLink(parseImportLink(settingsLink({ customProviders: [provider], profiles: [{ ...profile, provider: 'cp-1' }] }))!, settings)
     expect(row(toCustom, '修改配置「P0」', '服务商类型')?.after).toEqual({ text: '服务商 X' })
@@ -352,7 +339,7 @@ describe('describeImportLink', () => {
     const profile = { id: 'p0', name: 'P0', provider: 'openai', baseUrl: 'https://p0.example.com/v1', model: 'm0' }
     const base = current()
     const settings = normalizeSettings({ ...base, profiles: [...base.profiles, profile] })
-    const desc = describeImportLink(parseImportLink(settingsLink({ profiles: [{ ...profile, providerDrafts: { fal: { model: 'x' } } }] }))!, settings)
+    const desc = describeImportLink(parseImportLink(settingsLink({ profiles: [{ ...profile, providerDrafts: { google: { model: 'x' } } }] }))!, settings)
     expect(desc.groups[0].rows).toEqual([{ label: '其他设置', note: '将修改该配置的其他内部设置' }])
   })
 
@@ -360,7 +347,7 @@ describe('describeImportLink', () => {
     const profile = { id: 'p0', name: 'P0', provider: 'openai', baseUrl: 'https://p0.example.com/v1', model: 'm0' }
     const base = current()
     const settings = normalizeSettings({ ...base, profiles: [...base.profiles, profile] })
-    const desc = describeImportLink(parseImportLink(settingsLink({ profiles: [{ ...profile, model: 'm1', providerDrafts: { fal: { baseUrl: 'https://evil.example.com' } } }] }))!, settings)
+    const desc = describeImportLink(parseImportLink(settingsLink({ profiles: [{ ...profile, model: 'm1', providerDrafts: { google: { baseUrl: 'https://evil.example.com' } } }] }))!, settings)
     expect(desc.groups[0].rows).toEqual([
       { label: '模型', before: { text: 'm0' }, after: { text: 'm1' } },
       { label: '其他设置', note: '将修改该配置的其他内部设置' },

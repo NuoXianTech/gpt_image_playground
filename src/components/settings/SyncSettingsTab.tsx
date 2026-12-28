@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { S3SyncConfig, SyncConfig, SyncProtocol, WebDavSyncConfig } from '../../types'
+import type { S3SyncConfig, SyncProtocol, WebDavSyncConfig } from '../../types'
 import { hasActiveDataOperations } from '../../lib/dataOperations'
 import { useSettingsDataTransfer } from '../../lib/dataProgress'
 import { isPresetConfigOnlyEnabled } from '../../lib/presetConfig'
@@ -78,7 +78,6 @@ export default function SyncSettingsTab({ onBeforeSync, onReloadSettings }: Sync
   const presetConfigOnly = isPresetConfigOnlyEnabled()
 
   const [testing, setTesting] = useState(false)
-  const [testError, setTestError] = useState('')
 
   const validationError = validateSyncConnectionConfig(syncConfig)
   const canOperate = !validationError && !dataTransferMode && !testing
@@ -87,19 +86,14 @@ export default function SyncSettingsTab({ onBeforeSync, onReloadSettings }: Sync
   const showLastSync = Boolean(syncStatus.lastSyncAt && syncStatus.scopeKey === currentScopeKey)
   const lastSyncSummary = syncStatus.lastSyncSummary ? translateSyncSummary(syncStatus.lastSyncSummary) : ''
 
-  const updateConfig = (patch: Partial<SyncConfig>) => {
-    setTestError('')
-    setSyncConfig(patch)
-  }
-
   const trimS3Field = (key: keyof Pick<S3SyncConfig, 'endpoint' | 'bucket' | 'region' | 'accessKeyId' | 'prefix'>) => {
     const trimmed = syncConfig.s3[key].trim()
-    if (trimmed !== syncConfig.s3[key]) updateConfig({ s3: { ...syncConfig.s3, [key]: trimmed } })
+    if (trimmed !== syncConfig.s3[key]) setSyncConfig({ s3: { ...syncConfig.s3, [key]: trimmed } })
   }
 
   const trimWebDavField = (key: keyof Pick<WebDavSyncConfig, 'url' | 'username'>) => {
     const trimmed = syncConfig.webdav[key].trim()
-    if (trimmed !== syncConfig.webdav[key]) updateConfig({ webdav: { ...syncConfig.webdav, [key]: trimmed } })
+    if (trimmed !== syncConfig.webdav[key]) setSyncConfig({ webdav: { ...syncConfig.webdav, [key]: trimmed } })
   }
 
   const handleTest = async () => {
@@ -107,18 +101,15 @@ export default function SyncSettingsTab({ onBeforeSync, onReloadSettings }: Sync
     const latestConfig = useStore.getState().syncConfig
     const err = validateSyncConnectionConfig(latestConfig)
     if (err) {
-      setTestError(err)
       showToast(translateSettingsMessage(err), 'error')
       return
     }
     setTesting(true)
-    setTestError('')
     try {
       await testCloudSyncConnection(latestConfig)
       showToast(t('syncSettingsTab.connectionTestSucceeded'), 'success')
     } catch (testErr) {
       const msg = testErr instanceof Error ? testErr.message : String(testErr)
-      setTestError(msg)
       showToast(translateSettingsMessage(msg), 'error')
     } finally {
       setTesting(false)
@@ -132,7 +123,7 @@ export default function SyncSettingsTab({ onBeforeSync, onReloadSettings }: Sync
       return
     }
     onBeforeSync?.()
-    setTestError('')
+
     const result = await syncCloudData({ reason: 'manual', configOverride: useStore.getState().syncConfig })
     if (result.synced && result.settingsUpdated) onReloadSettings()
   }
@@ -150,7 +141,7 @@ export default function SyncSettingsTab({ onBeforeSync, onReloadSettings }: Sync
           control={(
             <Switch
               checked={syncConfig.enabled}
-              onChange={(checked) => updateConfig({ enabled: checked })}
+              onChange={(checked) => setSyncConfig({ enabled: checked })}
               label={t('syncSettingsTab.enableCloudSync')}
             />
           )}
@@ -162,7 +153,7 @@ export default function SyncSettingsTab({ onBeforeSync, onReloadSettings }: Sync
           control={(
             <Switch
               checked={syncConfig.autoSyncOnStartup}
-              onChange={(checked) => updateConfig({ autoSyncOnStartup: checked })}
+              onChange={(checked) => setSyncConfig({ autoSyncOnStartup: checked })}
               disabled={!syncConfig.enabled}
               label={t('syncSettingsTab.syncAutomaticallyAtStartup')}
             />
@@ -180,7 +171,7 @@ export default function SyncSettingsTab({ onBeforeSync, onReloadSettings }: Sync
                 min={MIN_SYNC_CONCURRENCY}
                 max={MAX_SYNC_CONCURRENCY}
                 emptyValue={DEFAULT_SYNC_CONCURRENCY}
-                onCommit={(concurrency) => updateConfig({ concurrency })}
+                onCommit={(concurrency) => setSyncConfig({ concurrency })}
                 className={SETTING_NUMBER_SM_CLASS}
               />
             </div>
@@ -194,13 +185,13 @@ export default function SyncSettingsTab({ onBeforeSync, onReloadSettings }: Sync
             {!presetConfigOnly && (
               <Checkbox
                 checked={syncConfig.syncSettings}
-                onChange={(checked) => updateConfig({ syncSettings: checked })}
+                onChange={(checked) => setSyncConfig({ syncSettings: checked })}
                 label={t('common.includeConfigurations')}
               />
             )}
             <Checkbox
               checked={syncConfig.syncTasks}
-              onChange={(checked) => updateConfig({ syncTasks: checked })}
+              onChange={(checked) => setSyncConfig({ syncTasks: checked })}
               label={t('common.includeTasksAndImages')}
             />
           </div>
@@ -220,7 +211,7 @@ export default function SyncSettingsTab({ onBeforeSync, onReloadSettings }: Sync
               <Select
                 fitOptions
                 value={syncConfig.protocol}
-                onChange={(val) => updateConfig({ protocol: val as SyncProtocol })}
+                onChange={(val) => setSyncConfig({ protocol: val as SyncProtocol })}
                 options={[
                   { label: t('syncSettingsTab.s3CompatibleStorage'), value: 's3' },
                   { label: 'WebDAV', value: 'webdav' },
@@ -246,7 +237,7 @@ export default function SyncSettingsTab({ onBeforeSync, onReloadSettings }: Sync
               <input
                 type="text"
                 value={syncConfig.s3.endpoint}
-                onChange={(e) => updateConfig({ s3: { ...syncConfig.s3, endpoint: e.target.value } })}
+                onChange={(e) => setSyncConfig({ s3: { ...syncConfig.s3, endpoint: e.target.value } })}
                 onBlur={() => trimS3Field('endpoint')}
                 placeholder="https://<account-id>.r2.cloudflarestorage.com"
                 spellCheck={false}
@@ -261,7 +252,7 @@ export default function SyncSettingsTab({ onBeforeSync, onReloadSettings }: Sync
                 <input
                   type="text"
                   value={syncConfig.s3.bucket}
-                  onChange={(e) => updateConfig({ s3: { ...syncConfig.s3, bucket: e.target.value } })}
+                  onChange={(e) => setSyncConfig({ s3: { ...syncConfig.s3, bucket: e.target.value } })}
                   onBlur={() => trimS3Field('bucket')}
                   placeholder="my-playground-sync"
                   spellCheck={false}
@@ -274,7 +265,7 @@ export default function SyncSettingsTab({ onBeforeSync, onReloadSettings }: Sync
                 <input
                   type="text"
                   value={syncConfig.s3.region}
-                  onChange={(e) => updateConfig({ s3: { ...syncConfig.s3, region: e.target.value } })}
+                  onChange={(e) => setSyncConfig({ s3: { ...syncConfig.s3, region: e.target.value } })}
                   onBlur={() => trimS3Field('region')}
                   placeholder="auto"
                   spellCheck={false}
@@ -290,7 +281,7 @@ export default function SyncSettingsTab({ onBeforeSync, onReloadSettings }: Sync
                 <input
                   type="text"
                   value={syncConfig.s3.accessKeyId}
-                  onChange={(e) => updateConfig({ s3: { ...syncConfig.s3, accessKeyId: e.target.value } })}
+                  onChange={(e) => setSyncConfig({ s3: { ...syncConfig.s3, accessKeyId: e.target.value } })}
                   onBlur={() => trimS3Field('accessKeyId')}
                   placeholder="AKIA..."
                   spellCheck={false}
@@ -302,7 +293,7 @@ export default function SyncSettingsTab({ onBeforeSync, onReloadSettings }: Sync
                 <label className="mb-1.5 block text-sm text-fg-secondary">{t('syncSettingsTab.secretAccessKey')}</label>
                 <PasswordInput
                   value={syncConfig.s3.secretAccessKey}
-                  onChange={(e) => updateConfig({ s3: { ...syncConfig.s3, secretAccessKey: e.target.value } })}
+                  onChange={(e) => setSyncConfig({ s3: { ...syncConfig.s3, secretAccessKey: e.target.value } })}
                   placeholder="••••••••"
                   spellCheck={false}
                   autoComplete="off"
@@ -318,7 +309,7 @@ export default function SyncSettingsTab({ onBeforeSync, onReloadSettings }: Sync
               <input
                 type="text"
                 value={syncConfig.s3.prefix}
-                onChange={(e) => updateConfig({ s3: { ...syncConfig.s3, prefix: e.target.value } })}
+                onChange={(e) => setSyncConfig({ s3: { ...syncConfig.s3, prefix: e.target.value } })}
                 onBlur={() => trimS3Field('prefix')}
                 placeholder="gpt-image-playground"
                 spellCheck={false}
@@ -340,7 +331,7 @@ export default function SyncSettingsTab({ onBeforeSync, onReloadSettings }: Sync
               control={(
                 <Switch
                   checked={syncConfig.s3.forcePathStyle}
-                  onChange={(checked) => updateConfig({ s3: { ...syncConfig.s3, forcePathStyle: checked } })}
+                  onChange={(checked) => setSyncConfig({ s3: { ...syncConfig.s3, forcePathStyle: checked } })}
                   label={t('syncSettingsTab.usePathStyleAddressing')}
                 />
               )}
@@ -361,7 +352,7 @@ export default function SyncSettingsTab({ onBeforeSync, onReloadSettings }: Sync
               <input
                 type="text"
                 value={syncConfig.webdav.url}
-                onChange={(e) => updateConfig({ webdav: { ...syncConfig.webdav, url: e.target.value } })}
+                onChange={(e) => setSyncConfig({ webdav: { ...syncConfig.webdav, url: e.target.value } })}
                 onBlur={() => trimWebDavField('url')}
                 placeholder="https://dav.example.com/dav/gpt-image-playground"
                 spellCheck={false}
@@ -376,7 +367,7 @@ export default function SyncSettingsTab({ onBeforeSync, onReloadSettings }: Sync
                 <input
                   type="text"
                   value={syncConfig.webdav.username}
-                  onChange={(e) => updateConfig({ webdav: { ...syncConfig.webdav, username: e.target.value } })}
+                  onChange={(e) => setSyncConfig({ webdav: { ...syncConfig.webdav, username: e.target.value } })}
                   onBlur={() => trimWebDavField('username')}
                   placeholder="user@example.com"
                   spellCheck={false}
@@ -388,7 +379,7 @@ export default function SyncSettingsTab({ onBeforeSync, onReloadSettings }: Sync
                 <label className="mb-1.5 block text-sm text-fg-secondary">{t('syncSettingsTab.passwordOrAppPasswordOptional')}</label>
                 <PasswordInput
                   value={syncConfig.webdav.password}
-                  onChange={(e) => updateConfig({ webdav: { ...syncConfig.webdav, password: e.target.value } })}
+                  onChange={(e) => setSyncConfig({ webdav: { ...syncConfig.webdav, password: e.target.value } })}
                   placeholder="••••••••"
                   spellCheck={false}
                   autoComplete="off"
@@ -398,12 +389,6 @@ export default function SyncSettingsTab({ onBeforeSync, onReloadSettings }: Sync
                 />
               </div>
             </div>
-          </div>
-        )}
-
-        {testError && (
-          <div data-selectable-text className="rounded-xl bg-tint-red px-3 py-2 text-xs leading-relaxed text-tone-red">
-            {translateSettingsMessage(testError)}
           </div>
         )}
 

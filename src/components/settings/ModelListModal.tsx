@@ -20,13 +20,17 @@ interface Props {
   profile: ApiProfile
   onClose: () => void
   onSave: (models: string[]) => void
+  fetchModels?: (signal: AbortSignal) => Promise<string[]>
+  selectedModels?: string[]
+  single?: boolean
 }
 
-export default function ModelListModal({ profile, customProvider, onClose, onSave }: Props) {
+export default function ModelListModal({ profile, customProvider, onClose, onSave, fetchModels, selectedModels, single = false }: Props) {
   useLanguage()
   const setConfirmDialog = useStore((s) => s.setConfirmDialog)
+  const showToast = useStore((s) => s.showToast)
   const [catalog, setCatalog] = useState<string[] | null>(null)
-  const [error, setError] = useState('')
+  const [failed, setFailed] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const [textMode, setTextMode] = useState(false)
   const [draft, setDraft] = useState('')
@@ -39,24 +43,27 @@ export default function ModelListModal({ profile, customProvider, onClose, onSav
     const controller = new AbortController()
     let closed = false
     const timer = setTimeout(() => controller.abort(createRequestTimeoutError(profile.timeout)), profile.timeout * 1000)
-    setError('')
-    fetchProviderModels(profile, controller.signal, customProvider).then((models) => {
+    setFailed(false)
+    setCatalog(null)
+    const request = fetchModels ? fetchModels(controller.signal) : fetchProviderModels(profile, controller.signal, customProvider)
+    request.then((models) => {
       if (closed) return
       const { supported } = partitionSupportedModels(profile, models, { role: modelRole, customProvider })
       setCatalog(models)
-      setDraft(supported.join('\n'))
+      setDraft((selectedModels ?? (single ? [] : supported)).join('\n'))
     }).catch((err) => {
       if (closed) return
       const reason = controller.signal.reason ?? err
       console.warn('获取模型列表失败', reason)
-      setError(reason instanceof Error ? reason.message : t('modelListModal.couldNotFetchTheModelList'))
+      setFailed(true)
+      showToast(translateSettingsMessage(reason instanceof Error ? reason.message : t('modelListModal.couldNotFetchTheModelList')), 'error')
     }).finally(() => clearTimeout(timer))
     return () => {
       closed = true
       clearTimeout(timer)
       controller.abort()
     }
-  }, [profile, customProvider, attempt, modelRole])
+  }, [profile, customProvider, attempt, modelRole, fetchModels, selectedModels, single, showToast])
 
   useEffect(() => {
     setHoveredModel(null)
@@ -71,6 +78,7 @@ export default function ModelListModal({ profile, customProvider, onClose, onSav
   const changeSelection = (models: string[], checked: boolean) => {
     for (const model of models) {
       if (checked) {
+        if (single) selected.clear()
         if (!getUnsupportedModelReason(profile, model, { role: modelRole, customProvider })) selected.add(model)
       } else {
         selected.delete(model)
@@ -79,6 +87,7 @@ export default function ModelListModal({ profile, customProvider, onClose, onSav
     setDraft([...selected].join('\n'))
   }
   const handleSave = () => {
+    if (single && selected.size !== 1) return
     const { supported, unsupported } = partitionSupportedModels(profile, [...selected], { role: modelRole, customProvider })
     if (!unsupported.length) {
       onSave(supported)
@@ -125,10 +134,8 @@ export default function ModelListModal({ profile, customProvider, onClose, onSav
           <h3 className="text-base font-bold text-fg">{t('common.fetchModelList')}</h3>
           <button aria-label={t('common.close')} onClick={onClose} className="modal-close"><CloseIcon className="h-5 w-5" /></button>
         </div>
-        {error ? (
-          <div role="alert" className="custom-scrollbar overflow-auto break-words text-sm">
-            {translateSettingsMessage(error)} <button className="text-blue-500" onClick={() => setAttempt(attempt + 1)}>{t('common.retry')}</button>
-          </div>
+        {failed ? (
+          <button className="btn-secondary rounded-xl px-4 py-2 text-sm" onClick={() => setAttempt(attempt + 1)}>{t('common.retry')}</button>
         ) : catalog === null ? <p role="status" className="text-sm">{t('modelListModal.fetchingModels')}</p> : (
           <>
             <div className="flex shrink-0 gap-5 border-b border-line">
@@ -166,7 +173,7 @@ export default function ModelListModal({ profile, customProvider, onClose, onSav
                     />
                   </label>
                   <div className="flex shrink-0">
-                    <button className={bulkButton} onClick={() => changeSelection(visibleSupported, true)}>{t('common.selectAll')}</button>
+                    {!single && <button className={bulkButton} onClick={() => changeSelection(visibleSupported, true)}>{t('common.selectAll')}</button>}
                     <button className={bulkButton} onClick={() => changeSelection(matched, false)}>{t('common.clear')}</button>
                   </div>
                 </div>
@@ -214,7 +221,7 @@ export default function ModelListModal({ profile, customProvider, onClose, onSav
             )}
             <div className="flex items-center justify-between">
               <span className="text-xs text-fg-muted">{t('modelListModal.selected', { size: selected.size })}</span>
-              <button disabled={!selected.size} className="rounded-xl btn-primary px-5 py-2 text-sm font-medium disabled:opacity-50"
+              <button disabled={!selected.size || (single && selected.size !== 1)} className="rounded-xl btn-primary px-5 py-2 text-sm font-medium disabled:opacity-50"
                 onClick={handleSave}>{t('common.save')}</button>
             </div>
           </>

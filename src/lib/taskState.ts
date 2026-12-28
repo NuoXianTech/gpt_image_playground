@@ -1,4 +1,4 @@
-import type { ApiProfile, ApiProvider, TaskAsyncJob, TaskParams, TaskRecord } from '../types'
+import type { ApiProfile, TaskAsyncJob, TaskParams, TaskRecord } from '../types'
 import { usesCompatibleImageTaskProtocol } from '../providers/customProviderSchema'
 import type { CallApiResult } from '../providers/imagePipeline'
 import { stripInjectedCodexCliSizePrompt } from './size'
@@ -57,34 +57,8 @@ export function getTaskOutputSlots(task: TaskRecord) {
 export const AGENT_STOPPED_MESSAGE = '已停止生成。'
 
 export function getTaskAsyncJob(task: TaskRecord): TaskAsyncJob | null {
-  if (!task.apiProvider) return null
-  const isFal = task.apiProvider === 'fal'
-  if (task.asyncJob) {
-    const job = task.asyncJob
-    if (job.kind !== (isFal ? 'fal' : 'custom') || typeof job.jobId !== 'string' || !job.jobId.trim()) return null
-    const endpoint = typeof job.endpoint === 'string' && job.endpoint.trim() ? job.endpoint : undefined
-    if (job.endpoint === endpoint) return job
-    return { kind: job.kind, jobId: job.jobId, ...(endpoint && { endpoint }), recoverable: Boolean(job.recoverable && (!isFal || endpoint)) }
-  }
-  if (isFal) {
-    if (typeof task.falRequestId !== 'string' || !task.falRequestId.trim()) return null
-    const endpoint = typeof task.falEndpoint === 'string' && task.falEndpoint.trim() ? task.falEndpoint : undefined
-    return { kind: 'fal', jobId: task.falRequestId, ...(endpoint && { endpoint }), recoverable: Boolean(task.falRecoverable && endpoint) }
-  }
-  if (typeof task.customTaskId !== 'string' || !task.customTaskId.trim()) return null
-  return { kind: 'custom', jobId: task.customTaskId, recoverable: Boolean(task.customRecoverable) }
-}
-
-/** 仅在持久化加载/保存边界调用，将历史 fal* / custom* 字段归一到 asyncJob。 */
-function normalizeTaskAsyncJob(task: TaskRecord): TaskRecord {
-  const job = getTaskAsyncJob(task) ?? undefined
-  const normalizedJob = job && (task.status === 'done' || task.error === AGENT_STOPPED_MESSAGE) && job.recoverable
-    ? { ...job, recoverable: false }
-    : job
-  if (task.asyncJob === normalizedJob && !('falRequestId' in task || 'falEndpoint' in task || 'falRecoverable' in task ||
-    'customTaskId' in task || 'customRecoverable' in task)) return task
-  const { asyncJob, falRequestId, falEndpoint, falRecoverable, customTaskId, customRecoverable, ...record } = task
-  return normalizedJob ? { ...record, asyncJob: normalizedJob } : record
+  if (!task.apiProvider || !task.asyncJob || task.asyncJob.kind !== 'custom' || typeof task.asyncJob.jobId !== 'string' || !task.asyncJob.jobId.trim()) return null
+  return task.asyncJob
 }
 
 function getTerminalJobPatch(task: TaskRecord) {
@@ -112,11 +86,10 @@ export function createTaskErrorPatch(task: TaskRecord, error: string, now: numbe
   }
 }
 
-/** fal.ai 轮询同时需要请求 ID 和队列端点。 */
 export function getRecoverableTaskJob(task: TaskRecord) {
   if (task.status === 'done' || task.error === AGENT_STOPPED_MESSAGE) return null
   const job = getTaskAsyncJob(task)
-  if (!job || (job.kind === 'fal' && !job.endpoint)) return null
+  if (!job) return null
   return task.status === 'running' || (task.status === 'error' && job.recoverable) ? job : null
 }
 
@@ -138,11 +111,11 @@ export function markInterruptedRunningTasks(tasks: TaskRecord[], now: number) {
   const updatedTasks = tasks.map((task) => {
     if (task.status !== 'running' || getTaskRecoveryKind(task)) return task
 
-    const updated = normalizeTaskAsyncJob({
+    const updated = {
       ...task,
       ...createTaskErrorPatch(task, '请求中断', now),
       elapsed: Math.max(0, now - (task.startedAt ?? task.createdAt)),
-    })
+    }
     interruptedTasks.push(updated)
     return updated
   })
@@ -184,7 +157,6 @@ export function normalizeTaskImageMetadata(task: TaskRecord): TaskRecord {
     const downloadError = task.error
     task = { ...task, status: 'done', error: null, remoteOutputs: task.rawImageUrls.map((url, requestIndex) => ({ url, requestIndex, downloadError })) }
   }
-  task = normalizeTaskAsyncJob(task)
   const actualParams = normalizeActualParams(task.actualParams)
   const outputIds = new Set(task.outputImages)
   const entries = Object.entries(task.actualParamsByImage ?? {})
@@ -209,13 +181,12 @@ export function deriveAgentImageActualParams(params: ActualParams | undefined): 
 }
 
 export function deriveGalleryActualParams(
-  provider: ApiProvider,
   isAsyncCustomTask: boolean,
   resultParams: ActualParams | undefined,
   paramsList: Array<ActualParams | undefined> | undefined,
   outputCount: number,
 ): ActualParams | undefined {
-  if (provider === 'fal' || isAsyncCustomTask) return firstActualParams(paramsList)
+  if (isAsyncCustomTask) return firstActualParams(paramsList)
   return {
     ...normalizeActualParams(resultParams),
     n: outputCount,
@@ -232,7 +203,7 @@ export function mapRevisedPromptsByImage(outputIds: string[], revisedPrompts: Ar
 }
 
 export function getGalleryResultFields(task: TaskRecord, profile: ApiProfile, result: CallApiResult, outputImages: string[]) {
-  const asyncCustom = getTaskAsyncJob(task)?.kind === 'custom' && profile.provider !== 'fal' && !usesCompatibleImageTaskProtocol(profile.provider)
+  const asyncCustom = getTaskAsyncJob(task)?.kind === 'custom' && !usesCompatibleImageTaskProtocol(profile.provider)
   const requestPrompt = task.transparentOutput && task.transparentPrompt ? task.transparentPrompt : task.prompt
   const displayPrompt = (prompt: string | undefined) => prompt && profile.codexCli
     ? stripInjectedCodexCliSizePrompt(prompt, requestPrompt, task.params.size) : prompt
@@ -241,8 +212,8 @@ export function getGalleryResultFields(task: TaskRecord, profile: ApiProfile, re
     ...output, revisedPrompt: displayPrompt(output.revisedPrompt),
   }))
   const paramsList = asyncCustom ? undefined : result.actualParamsList
-  const actualParams = deriveGalleryActualParams(profile.provider, asyncCustom, result.actualParams, paramsList, outputImages.length + (remoteOutputs?.length ?? 0))
-  const storePrompts = profile.provider !== 'fal' && !asyncCustom
+  const actualParams = deriveGalleryActualParams(asyncCustom, result.actualParams, paramsList, outputImages.length + (remoteOutputs?.length ?? 0))
+  const storePrompts = !asyncCustom
   return {
     outputImages, remoteOutputs, actualParams,
     actualParamsByImage: mapActualParamsByImage(outputImages, paramsList),

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_PARAMS } from '../types'
-import { createDefaultFalProfile, createDefaultOpenAIProfile, DEFAULT_RESPONSES_MODEL } from '../providers/profileConfig'
+import { createDefaultOpenAIProfile, DEFAULT_RESPONSES_MODEL } from '../providers/profileConfig'
 import { DEFAULT_SETTINGS, getActiveApiProfile, normalizeSettings } from '../store/settingsSchema'
 import { getActiveAgentRounds } from '../lib/agentConversationState'
 import { collectAgentRoundOutputImageSlots } from '../lib/agentImageReferences'
@@ -11,10 +11,6 @@ vi.mock('../lib/db', async () => (await import('../test/storeTestHarness')).dbMo
 vi.mock('../providers/registry', async (importOriginal) => ({
   ...await importOriginal<typeof import('../providers/registry')>(),
   ...(await import('../test/storeTestHarness')).registryMock,
-}))
-vi.mock('../providers/fal', async (importOriginal) => ({
-  ...await importOriginal<typeof import('../providers/fal')>(),
-  ...(await import('../test/storeTestHarness')).falMock,
 }))
 vi.mock('../lib/transparentImage', async () => (await import('../test/storeTestHarness')).transparentImageMock)
 vi.mock('../lib/agentApi', async (importOriginal) => ({
@@ -1419,18 +1415,17 @@ describe('agent built-in image tool failure', () => {
     expect(useStore.getState().agentConversations[0].messages).toEqual([])
     expect(useStore.getState().tasks).toEqual([])
   })
-
   it('cleans late response output when Agent execution pauses for recovery', async () => {
     const { callImageApi } = await import('../providers/registry')
-    const falProfile = createDefaultFalProfile({ id: 'fal-profile', apiKey: 'fal-key' })
+    const imageProfile = createDefaultOpenAIProfile({ id: 'image-profile', provider: 'sb2api-async', apiKey: 'image-key' })
     useStore.setState({
       settings: normalizeSettings({
         ...DEFAULT_SETTINGS,
-        profiles: [responsesProfile, falProfile],
+        profiles: [responsesProfile, imageProfile],
         activeProfileId: responsesProfile.id,
         agentApiConfigMode: 'hybrid',
         agentTextProfileId: responsesProfile.id,
-        agentImageProfileId: falProfile.id,
+        agentImageProfileId: imageProfile.id,
       }),
     })
     vi.mocked(callAgentResponsesApi).mockImplementationOnce(async (opts) => {
@@ -1446,7 +1441,7 @@ describe('agent built-in image tool failure', () => {
       return { text: '', images: [], outputItems, responseId: 'response-recovery' }
     })
     vi.mocked(callImageApi).mockImplementationOnce(async (opts) => {
-      opts.onFalRequestEnqueued?.({ requestId: 'fal-request', endpoint: 'fal-endpoint' })
+      opts.onCustomTaskEnqueued?.({ taskId: 'image-job' })
       throw new Error('Failed to fetch')
     })
 
@@ -1461,13 +1456,14 @@ describe('agent built-in image tool failure', () => {
 
     const state = useStore.getState()
     const recoveryTask = state.tasks.find((item) => item.agentToolCallId === 'recovery-call')
-    expect(recoveryTask).toMatchObject({ status: 'error', asyncJob: { kind: 'fal', recoverable: true } })
+    expect(recoveryTask).toMatchObject({ status: 'error', asyncJob: { kind: 'custom', recoverable: true } })
     expect(callAgentResponsesApi).toHaveBeenCalledTimes(1)
     expect(state.agentConversations[0].rounds[0].status).toBe('running')
     expect(JSON.stringify(state.agentConversations[0].rounds[0].responseOutput)).not.toContain('ig-deleted-recovery')
     expect(JSON.stringify(state.agentConversations[0].rounds[0].responseOutput)).not.toContain('late-recovery-base64')
     await removeTask(recoveryTask!)
   })
+
 })
 
 describe('agent batch reference resolution', () => {

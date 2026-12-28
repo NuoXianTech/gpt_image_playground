@@ -128,8 +128,6 @@ const emptyImageResult = () => ({
 })
 
 const defaultCallImageApi = async () => emptyImageResult()
-const defaultGetFalErrorMessage = (err: unknown) => err instanceof Error ? err.message : String(err)
-const defaultGetFalQueuedImageResult = async () => emptyImageResult()
 const defaultCreateTransparentOutputMeta = (prompt: string) => ({
   transparentOutput: true,
   effectivePrompt: `transparent:${prompt}`,
@@ -146,11 +144,6 @@ const defaultShowBrowserNotification = () => true
 
 export const registryMock = {
   callImageApi: vi.fn(defaultCallImageApi),
-}
-
-export const falMock = {
-  getFalErrorMessage: vi.fn(defaultGetFalErrorMessage),
-  getFalQueuedImageResult: vi.fn(defaultGetFalQueuedImageResult),
 }
 
 export const transparentImageMock = {
@@ -181,8 +174,6 @@ function resetHarnessMocks() {
   dbMock.storeImageWithSize.mockReset().mockImplementation(dbDefaults.storeImageWithSize)
 
   registryMock.callImageApi.mockReset().mockImplementation(defaultCallImageApi)
-  falMock.getFalErrorMessage.mockReset().mockImplementation(defaultGetFalErrorMessage)
-  falMock.getFalQueuedImageResult.mockReset().mockImplementation(defaultGetFalQueuedImageResult)
   transparentImageMock.createTransparentOutputMeta.mockReset().mockImplementation(defaultCreateTransparentOutputMeta)
   transparentImageMock.removeKeyedBackgroundFromDataUrl.mockReset().mockImplementation(defaultRemoveKeyedBackgroundFromDataUrl)
   agentApiMock.callAgentConversationTitleApi.mockReset().mockImplementation(defaultCallAgentConversationTitleApi)

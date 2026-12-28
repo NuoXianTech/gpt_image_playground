@@ -48,11 +48,8 @@ function renderTask(overrides: Partial<TaskRecord>) {
 }
 
 describe('任务详情参数', () => {
-  it.each([
-    { apiProvider: 'fal', falRequestId: 'example-request', falEndpoint: 'example/queue', falRecoverable: true },
-    { apiProvider: 'custom-example', customTaskId: 'example-job', customRecoverable: true },
-  ])('卡片与详情同步显示重连状态并隐藏重试按钮：%j', (receipt) => {
-    renderTask({ status: 'error', error: 'example failure', ...receipt })
+  it('卡片与详情同步显示异步重连状态并隐藏重试按钮', () => {
+    renderTask({ status: 'error', error: 'example failure', apiProvider: 'sb2api-async', asyncJob: { kind: 'custom', jobId: 'example-job', recoverable: true } })
     const card = renderToStaticMarkup(<TaskCard task={useStore.getState().tasks[0]} onReuse={vi.fn()} onEditOutputs={vi.fn()} onDelete={vi.fn()} onClick={vi.fn()} />)
     for (const html of [card, renderToStaticMarkup(<DetailModal />)]) {
       expect(html).toContain('重连中')
@@ -251,48 +248,6 @@ describe('任务详情参数', () => {
     expect(params.resolution).toBe(showsResolution ? '8K' : undefined)
     const text = renderTask({ apiProvider: provider, apiModel: profile.model, params })
     expect(text.includes('分辨率')).toBe(showsResolution)
-  })
-
-  it('fal.ai 不展示未发送的压缩率和审核参数', () => {
-    const text = renderTask({ apiProvider: 'fal', params: { ...DEFAULT_PARAMS, output_format: 'webp' } })
-    expect(text).not.toContain('压缩率')
-    expect(text).not.toContain('审核')
-    expect(text).not.toContain('安全容忍度')
-  })
-
-  it('仅 fal.ai Nano Banana 新任务在详情中展示安全容忍度，历史缺字段任务不误显示', () => {
-    const explicit = renderTask({
-      apiProvider: 'fal',
-      apiModel: 'google/nano-banana-3',
-      params: { ...DEFAULT_PARAMS, output_format: 'svg', safety_tolerance: '6', resolution: '8K', aspect_ratio: '16:9' },
-    })
-    expect(explicit).toContain('安全容忍度6')
-    expect(explicit.indexOf('安全容忍度6')).toBeLessThan(explicit.indexOf('数量'))
-
-    const defaultVal = renderTask({
-      apiProvider: 'fal',
-      apiModel: 'fal-ai/nano-banana-2',
-      params: { ...DEFAULT_PARAMS, safety_tolerance: '4', aspect_ratio: '1:1', resolution: '2K' },
-    })
-    expect(defaultVal).toContain('安全容忍度4')
-
-    const legacy = renderTask({
-      apiProvider: 'fal',
-      apiModel: 'fal-ai/nano-banana-2',
-      params: { ...DEFAULT_PARAMS, safety_tolerance: undefined, aspect_ratio: '1:1', resolution: '2K' },
-    })
-    expect(legacy).not.toContain('安全容忍度')
-
-    for (const source of [
-      { apiProvider: 'google', apiModel: 'gemini-nano-banana-3' },
-      { apiProvider: 'new-api', apiModel: 'gemini-nano-banana-3' },
-      { apiProvider: 'fal', apiModel: 'openai/gpt-image-2.6/sunburst' },
-      { apiProvider: 'fal', apiModel: 'bytedance/seedream/v5.5/text-to-image' },
-      { apiProvider: 'fal', apiModel: 'xai/grok-imagine-image/v2.0' },
-    ]) {
-      const text = renderTask({ ...source, params: { ...DEFAULT_PARAMS, safety_tolerance: '6' } })
-      expect(text).not.toContain('安全容忍度')
-    }
   })
 
   it('Nano Banana 3 原生任务在详情中展示格式与背景选项', () => {

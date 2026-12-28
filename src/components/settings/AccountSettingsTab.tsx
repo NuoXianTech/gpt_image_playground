@@ -2,6 +2,7 @@ import { useAccount, useAccountSession } from '../../lib/account'
 import { navigateApp, useAppPage } from '../../lib/appNavigation'
 import { t, useLanguage } from '../../lib/i18n'
 import { usePublicSite } from '../../lib/siteSettings'
+import { AdminApiError, adminErrorMessage, adminRequest } from '../../lib/adminApi'
 import { useStore } from '../../store'
 import Button from '../Button'
 import { UserIcon } from '../icons'
@@ -14,11 +15,29 @@ export default function AccountSettingsTab() {
   const page = useAppPage((s) => s.page)
   const ready = useAccount((s) => s.ready)
   const busy = useAccount((s) => s.busy)
-  const error = useAccount((s) => s.error)
   const openAuth = useAccount((s) => s.openAuth)
   const logout = useAccount((s) => s.logout)
   const setShowSettings = useStore((s) => s.setShowSettings)
+  const showToast = useStore((s) => s.showToast)
+  const setSession = useAccount((s) => s.setSession)
   const canRegister = Boolean(site?.allowRegistration && !session?.bootstrapRequired)
+  const authMode = useAccount((s) => s.authMode)
+  const [emailStatus, setEmailStatus] = useState<{ verified: boolean; available: boolean } | null>(null)
+
+  useEffect(() => {
+    setEmailStatus(null)
+    if (!session?.user || !site?.emailEnabled || authMode) return
+    const controller = new AbortController()
+    void adminRequest<{ verified: boolean; available: boolean }>('auth/email', { signal: controller.signal })
+      .then(setEmailStatus)
+      .catch((err: unknown) => {
+        if (controller.signal.aborted) return
+        console.warn('邮箱状态加载失败', err)
+        if (err instanceof AdminApiError && err.status === 401) setSession(null)
+        showToast(adminErrorMessage(err), 'error')
+      })
+    return () => controller.abort()
+  }, [session?.user?.id, site?.emailEnabled, authMode, setSession, showToast])
 
   return (
     <section className="flex min-h-full flex-col gap-5" aria-label={t('account.title')}>
@@ -26,6 +45,10 @@ export default function AccountSettingsTab() {
         <dl className={`${SETTING_CARD_CLASS} space-y-4`}>
           <div><dt className="text-xs text-fg-muted">{t('admin.name')}</dt><dd className="mt-1 break-words text-sm font-medium text-fg">{session.user.name}</dd></div>
           <div><dt className="text-xs text-fg-muted">{t('admin.email')}</dt><dd className="mt-1 break-all text-sm text-fg-body">{session.user.email}</dd></div>
+          {emailStatus && <div><dt className="text-xs text-fg-muted">{t('account.emailVerification')}</dt><dd className="mt-2 flex flex-wrap items-center gap-3 text-sm">
+            <span className={emailStatus.verified ? 'text-tone-green' : 'text-fg-muted'}>{t(emailStatus.verified ? 'account.emailVerified' : 'account.emailUnverified')}</span>
+            {!emailStatus.verified && emailStatus.available && <Button onClick={() => openAuth('verify')}>{t('account.verifyEmail')}</Button>}
+          </dd></div>}
           <div><dt className="text-xs text-fg-muted">{t('admin.role')}</dt><dd className="mt-1 text-sm text-tone-blue">{t(`admin.roles.${session.user.role}`)}</dd></div>
         </dl>
         {session.user.role === 'admin' && page !== 'admin' && <Button className="w-full" onClick={() => { setShowSettings(false); navigateApp('admin') }}>{t('account.openAdmin')}</Button>}
@@ -41,7 +64,7 @@ export default function AccountSettingsTab() {
           {canRegister && <Button onClick={() => openAuth('register')}>{t('account.register')}</Button>}
         </div>
       </div>}
-      {error && <p role="alert" className="rounded-xl bg-tint-red px-3 py-2 text-sm text-tone-red">{error}</p>}
     </section>
   )
 }
+import { useEffect, useState } from 'react'

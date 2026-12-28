@@ -161,9 +161,6 @@ export default function InputParamsPanel({
   const complexityReason = parameterControls.complexity.disabledReason
   const formatDisabled = Boolean(parameterControls.output_format.disabledReason)
   const moderationDisabled = Boolean(parameterControls.moderation.disabledReason)
-  const safetyToleranceDisabled = Boolean(parameterControls.safety_tolerance.disabledReason)
-  const safetyToleranceValue = params.safety_tolerance ?? '4'
-  const safetyToleranceHintText = translateMessage(parameterControls.safety_tolerance.disabledReason ?? parameterControls.safety_tolerance.hint ?? '')
   const sizeReason = parameterControls.size.disabledReason ?? autoSizeReason
   const sizeHintText = sizeReason != null ? translateMessage(sizeReason)
     : activeProfile.codexCli ? t('inputParamsPanel.codexCliHasNoSizeParameterThe') : undefined
@@ -199,7 +196,6 @@ export default function InputParamsPanel({
     background: !inlineFormat && parameterControls.background.visible,
     compression: parameterControls.output_compression.visible,
     moderation: parameterControls.moderation.visible,
-    safetyTolerance: parameterControls.safety_tolerance.visible,
   }
   const moreSummary = [
     more.thinking && !thinkingReason && t('inputParamsPanel.thinking', { thinkingValue }),
@@ -212,7 +208,6 @@ export default function InputParamsPanel({
     more.background && !parameterControls.background.disabledReason && t('inputParamsPanel.background', { backgroundLabel }),
     more.compression && !parameterControls.output_compression.disabledReason && t('inputParamsPanel.compression', { value: compression.input || t('common.default') }),
     more.moderation && !moderationDisabled && t('inputParamsPanel.moderation', { moderation: params.moderation }),
-    more.safetyTolerance && !safetyToleranceDisabled && t('inputParamsPanel.safetyTolerance', { safetyToleranceValue }),
   ].filter(Boolean).join(' · ')
   const prefix = (text: string) => <span className="mr-1.5 text-fg-faint">{text}</span>
 
@@ -480,27 +475,6 @@ export default function InputParamsPanel({
                   className={moderationDisabled ? CONTROL_DISABLED_CLASS : SELECT_CLASS}
                 />
               </div>
-            </HintBox>
-          )}
-          {more.safetyTolerance && (
-            <HintBox hint={safetyToleranceHintText} clickToShow={safetyToleranceDisabled} className={ROW_CLASS}>
-              {(onOpenChange) => (
-                <>
-                  <span className={ROW_LABEL_CLASS}>{t('common.safetyTolerance')}</span>
-                  <div className="w-28">
-                    <Select
-                      value={safetyToleranceDisabled ? '4' : safetyToleranceValue}
-                      onChange={(val) => {
-                        if (!safetyToleranceDisabled) setParams({ safety_tolerance: val as TaskParams['safety_tolerance'] })
-                      }}
-                      onOpenChange={onOpenChange}
-                      options={parameterControls.safety_tolerance.options ?? []}
-                      disabled={safetyToleranceDisabled}
-                      className={safetyToleranceDisabled ? CONTROL_DISABLED_CLASS : SELECT_CLASS}
-                    />
-                  </div>
-                </>
-              )}
             </HintBox>
           )}
         </ParamPopoverChip>

@@ -9,7 +9,7 @@ import { formatImageRatio } from '../lib/size'
 import { getImageActualParams } from '../lib/imageActualParams'
 import { getParamDisplay, ActualValueBadge } from '../lib/paramDisplay'
 import { getApiProfileDisplayName } from '../lib/profileDisplay'
-import { DEFAULT_FAL_MODEL, DEFAULT_IMAGES_MODEL } from '../providers/profileConfig'
+import { DEFAULT_IMAGES_MODEL } from '../providers/profileConfig'
 import { isAgentTaskPromptPending } from '../lib/taskPromptDisplay'
 import { getTaskPromptText } from '../lib/promptImageMentions'
 import { CheckIcon, CloseIcon, CodeIcon, EditIcon, ExclamationIcon, FavoriteIcon, HistoryIcon, ImageIcon, RefreshIcon, SparklesIcon, SpinnerIcon, TransparentBgIcon, TrashIcon } from './icons'
@@ -143,7 +143,7 @@ export default function TaskCard({
   const outputWarning = task.outputErrors?.length ? t('common.partiallyFailed') : task.remoteOutputs?.length
     ? (task.outputImages.length ? t('taskCard.generatedSomeImagesCouldNotBeDownloaded') : t('taskCard.generatedImagesCouldNotBeDownloaded')) : ''
 
-  const defaultModelForProvider = task.apiProvider === 'fal' ? DEFAULT_FAL_MODEL : DEFAULT_IMAGES_MODEL
+  const defaultModelForProvider = DEFAULT_IMAGES_MODEL
   const showModel = task.apiModel && task.apiModel !== defaultModelForProvider
   const profileName = task.apiProfileName && getApiProfileDisplayName({ id: task.apiProfileId ?? '', name: task.apiProfileName })
   const isInterrupted = phase === 'error' && task.error === '已停止生成。'

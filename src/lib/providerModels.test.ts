@@ -101,17 +101,6 @@ it('锁定代理时 Google 仍直连，沿用 API Key 并翻页，去掉资源�
   expect(fetch.mock.calls[1]).toEqual(['https://example.com/v1beta/models?pageSize=1000&pageToken=a%2Bb', expect.objectContaining({ headers: { 'x-goog-api-key': 'example' } })])
 })
 
-it('fal.ai 代理逐页转发平台目录地址', async () => {
-  const fetch = vi.fn()
-    .mockResolvedValueOnce(Response.json({ models: [{ endpoint_id: 'fal-ai/a' }], next_cursor: 'next' }))
-    .mockResolvedValueOnce(Response.json({ models: [{ endpoint_id: 'fal-ai/b' }] }))
-  vi.stubGlobal('fetch', fetch)
-  expect(await fetchProviderModels({ ...profile, provider: 'fal' }, signal)).toEqual(['fal-ai/a', 'fal-ai/b'])
-  expect(fetch.mock.calls[1]).toEqual([profile.baseUrl, expect.objectContaining({ headers: {
-    Authorization: 'Key example', 'x-fal-target-url': 'https://api.fal.ai/v1/models?limit=50&cursor=next',
-  } })])
-})
-
 it('启用部署代理时通过同源地址获取模型', async () => {
   const fetch = vi.fn().mockResolvedValue(Response.json({ data: [] }))
   vi.stubGlobal('fetch', fetch)

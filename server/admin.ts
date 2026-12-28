@@ -21,8 +21,14 @@ export function registerAdminRoutes(app: Express, opts: { db: DatabaseSync; requ
       res.status(400).json({ error: 'invalid_input' })
       return
     }
+    const requireEmailVerification = body.requireEmailVerification ?? readSiteSettings(db).requireEmailVerification
+    if ((body.requireEmailVerification !== undefined && typeof body.requireEmailVerification !== 'boolean') || (requireEmailVerification && (!smtp.host || !smtp.from))) {
+      res.status(400).json({ error: 'invalid_input' })
+      return
+    }
     const encrypted = smtp.password ? encryptSecret(smtp.password, opts.secretKey) : null
     inTransaction(db, () => {
+      db.prepare("INSERT INTO app_meta VALUES ('email_verification_required', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(String(requireEmailVerification))
       db.prepare(`UPDATE site_settings SET name = ?, allow_registration = ?,
         smtp_host = ?, smtp_port = ?, smtp_secure = ?, smtp_username = ?, smtp_from = ?,
         smtp_password = CASE WHEN ? THEN '' WHEN ? IS NOT NULL THEN ? ELSE smtp_password END WHERE id = 1`).run(

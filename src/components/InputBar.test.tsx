@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_PARAMS, type TaskRecord } from '../types'
 import { submitTask, useStore } from '../store'
 import { dismissAllTooltips } from '../lib/tooltipDismiss'
-import { createDefaultFalProfile } from '../providers/profileConfig'
+import { createDefaultOpenAIProfile } from '../providers/profileConfig'
 import { DEFAULT_SETTINGS, normalizeSettings } from '../store/settingsSchema'
 import { getImageModelFields } from '../domain/image'
 import InputBar from './InputBar'
@@ -36,7 +36,10 @@ describe('参考图超限提示', () => {
   let container: HTMLDivElement
   const getTip = () => document.body.querySelector('.fixed.pointer-events-none')
   const images = Array.from({ length: 4 }, (_, idx) => ({ id: `input-${idx}`, dataUrl: `data:image/png;base64,${idx}` }))
-  const profile = createDefaultFalProfile({ id: 'fal', model: 'xai/grok-imagine-image' })
+  const profile = createDefaultOpenAIProfile({ id: 'grok', provider: 'custom-grok', model: 'xai/grok-imagine-image', baseUrl: 'https://example.com' })
+
+  const submit = { path: 'images', body: { prompt: '$prompt', image_search: '$params.image_search', watermark: '$params.watermark', images: ['$inputImages.dataUrls.0', '$inputImages.dataUrls.1', '$inputImages.dataUrls.2'] } }
+  const provider = { id: profile.provider, name: 'Grok', submit, modelOverrides: [{ models: ['xai/grok-imagine-image/v2.0'], submit: { ...submit, body: { ...submit.body, images: '$inputImages.dataUrls' } } }] }
 
   beforeEach(() => {
     vi.useFakeTimers()
@@ -45,7 +48,7 @@ describe('参考图超限提示', () => {
     vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
     vi.stubGlobal('innerWidth', 400)
     useStore.setState({
-      settings: normalizeSettings({ ...DEFAULT_SETTINGS, profiles: [profile], activeProfileId: profile.id }),
+      settings: normalizeSettings({ ...DEFAULT_SETTINGS, customProviders: [provider], profiles: [profile], activeProfileId: profile.id }),
       showSettings: false, appMode: 'gallery', inputImages: images, maskDraft: null, prompt: '',
       params: { ...DEFAULT_PARAMS },
       reusedTaskApiProfileId: null, reusedTaskApiModel: null, tasks: [],
@@ -552,21 +555,21 @@ describe('参考图超限提示', () => {
 
   it('添加参考图后保留已选的 SVG，用户可以改选 PNG', () => {
     act(() => {
-      useStore.getState().setSettings({ profiles: [{ ...profile, apiKey: 'example', model: 'openai/gpt-image-2.6/sunburst' }] })
+      useStore.getState().setSettings({ profiles: [{ ...profile, provider: 'openai', apiKey: 'example', model: 'gpt-image-2.6-sunburst' }] })
       useStore.setState({ prompt: '测试', inputImages: [], params: { ...DEFAULT_PARAMS, output_format: 'svg' } })
     })
     const button = () => container.querySelector<HTMLButtonElement>('button[aria-label="生成图像"]')!
     expect(button().getAttribute('aria-disabled')).toBe('false')
     act(() => useStore.setState({ inputImages: images.slice(0, 1) }))
     expect(useStore.getState().params.output_format).toBe('svg')
-    expect(button().getAttribute('aria-disabled')).toBe('true')
+    expect(button().getAttribute('aria-disabled')).toBe('false')
     act(() => useStore.getState().setParams({ output_format: 'png' }))
     expect(button().getAttribute('aria-disabled')).toBe('false')
   })
 
   it.each(['gif', 'svg'] as const)('进入 Agent 清理 %s、数量和透明输出，切回画廊不恢复', (output_format) => {
     act(() => {
-      useStore.getState().setSettings({ profiles: [{ ...profile, model: 'openai/gpt-image-2.6/sunburst' }] })
+      useStore.getState().setSettings({ profiles: [{ ...profile, provider: 'openai', model: 'gpt-image-2.6-sunburst' }] })
       useStore.setState({ inputImages: [], params: { ...DEFAULT_PARAMS, output_format, n: 4, transparent_output: true } })
     })
     expect(useStore.getState().params.output_format).toBe(output_format)
@@ -698,7 +701,7 @@ describe('参考图超限提示', () => {
     act(() => { thumb.dispatchEvent(start) })
     act(() => vi.advanceTimersByTime(500))
     expect(getTip()?.textContent).toContain('当前模型不支持遮罩编辑')
-    act(() => useStore.getState().setSettings({ profiles: [{ ...profile, model: 'openai/gpt-image-2.6/sunburst', apiKey: 'test-key' }] }))
+    act(() => useStore.getState().setSettings({ profiles: [{ ...profile, provider: 'openai', model: 'gpt-image-2.6-sunburst', apiKey: 'test-key' }] }))
     expect(thumb.querySelector('.grayscale')).toBeNull()
     expect(useStore.getState().maskDraft).not.toBeNull()
     expect(useStore.getState().inputImages).toEqual(images)
@@ -1110,67 +1113,5 @@ describe('参考图超限提示', () => {
     expect(imgOnlySubmit.getAttribute('aria-disabled')).toBe('true')
     act(() => { imgOnlySubmit.parentElement!.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })) })
     expect(getTip()?.textContent).toContain('图像模型')
-  })
-
-  it('fal.ai Nano Banana 在「更多」最后显示安全容忍度与说明气泡，切换非 fal 隐藏并清理', () => {
-    act(() => {
-      useStore.setState({
-        appMode: 'gallery',
-        inputImages: [],
-        params: { ...DEFAULT_PARAMS },
-        settings: normalizeSettings({
-          activeProfileId: 'fal-nb3',
-          profiles: [createDefaultFalProfile({ id: 'fal-nb3', model: 'google/nano-banana-3', apiKey: 'fal-key' })],
-        }),
-      })
-    })
-    const moreBtn = Array.from(container.querySelectorAll('button')).find((el) => el.textContent?.startsWith('更多'))!
-    expect(moreBtn.textContent).toMatch(/安全容忍度 4$/)
-    act(() => moreBtn.click())
-    const panel = container.querySelector<HTMLElement>('.popover-panel')!
-    const lastRow = panel.lastElementChild as HTMLElement
-    expect(lastRow.textContent).toContain('安全容忍度')
-
-    // 悬停显示说明气泡，展开下拉菜单后隐藏气泡
-    act(() => { lastRow.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })) })
-    expect(getTip()?.textContent).toBe('1 最严格，6 最宽松，默认为 4')
-    act(() => lastRow.querySelector<HTMLElement>('.cursor-pointer')!.click())
-    expect(getTip()).toBeNull()
-    const option6 = lastRow.querySelector<HTMLElement>('[data-option-value="6"]')!
-    act(() => { option6.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })) })
-    expect(getTip()).toBeNull()
-    act(() => { option6.dispatchEvent(new Event('touchstart', { bubbles: true })) })
-    act(() => vi.advanceTimersByTime(550))
-    expect(getTip()).toBeNull()
-    act(() => {
-      option6.dispatchEvent(new Event('touchend', { bubbles: true }))
-      option6.click()
-    })
-    expect(getTip()).toBeNull()
-    expect(useStore.getState().params.safety_tolerance).toBe('6')
-    expect(moreBtn.textContent).toMatch(/安全容忍度 6$/)
-
-    // 切到 Google 原生后隐藏安全容忍度并清理参数，切回 fal.ai Nano Banana 后恢复默认 4
-    act(() => {
-      useStore.setState({
-        settings: normalizeSettings({
-          activeProfileId: 'google-nb3',
-          profiles: [{ id: 'google-nb3', provider: 'google', apiKey: 'AIza-1', model: 'gemini-nano-banana-3' }],
-        }),
-      })
-    })
-    expect(moreBtn.textContent).not.toContain('安全容忍度')
-    expect(useStore.getState().params.safety_tolerance).toBeUndefined()
-
-    act(() => {
-      useStore.setState({
-        settings: normalizeSettings({
-          activeProfileId: 'fal-nb21',
-          profiles: [createDefaultFalProfile({ id: 'fal-nb21', model: 'google/nano-banana-2.1', apiKey: 'fal-key' })],
-        }),
-      })
-    })
-    expect(useStore.getState().params.safety_tolerance).toBe('4')
-    expect(moreBtn.textContent).toMatch(/安全容忍度 4$/)
   })
 })

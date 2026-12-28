@@ -31,7 +31,7 @@ import { getApiProfileDisplayName } from '../lib/profileDisplay'
 const syncTaskWatchdogTimers = new Map<string, ReturnType<typeof setTimeout>>()
 
 function isRunningSyncTask(task: TaskRecord) {
-  return task.status === 'running' && (task.apiProvider ?? 'openai') !== 'fal' && !getTaskAsyncJob(task)
+  return task.status === 'running' && !getTaskAsyncJob(task)
 }
 
 function clearSyncTaskWatchdogTimer(taskId: string) {
@@ -358,7 +358,7 @@ async function executeTask(taskId: string, activeProfile: ApiProfile, requestSet
   const requestController = new AbortController()
   taskRequestControllers.set(taskId, requestController)
   const taskProvider = activeProfile.provider
-  if (taskProvider !== 'fal' && !prepared.output.request?.submit.taskIdPath && !prepared.output.concurrent) {
+  if (!prepared.output.request?.submit.taskIdPath && !prepared.output.concurrent) {
     scheduleSyncTaskWatchdog(taskId, activeProfile.timeout, activeProfile)
   }
 

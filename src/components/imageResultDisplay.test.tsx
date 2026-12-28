@@ -184,7 +184,6 @@ describe('图片结果参数', () => {
     { apiProvider: 'google', apiModel: 'gemini-3.1-flash-image' },
     { apiProvider: 'xai', apiModel: 'grok-imagine-image' },
     { apiProvider: 'openai', apiModel: 'gemini-3.1-flash-image' },
-    { apiProvider: 'fal', apiModel: 'fal-ai/nano-banana-2' },
   ])('不同模型和接口都按图片像素推算：$apiProvider / $apiModel', async (source) => {
     const result = await renderImages({ ...source, actualParams: { size: '4k', aspect_ratio: '1:1', resolution: '4K' } })
     expect(result.card.textContent).toContain('比例3:2')

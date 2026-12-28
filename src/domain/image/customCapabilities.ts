@@ -1,3 +1,5 @@
+import { getByPath } from '../../../shared/getByPath.ts'
+export { getByPath } from '../../../shared/getByPath.ts'
 import { MAX_INPUT_IMAGES, type ApiProfile, type CustomProviderDefinition, type CustomProviderSubmitMapping } from '../../types'
 
 export const GROK_IMAGE_REQUEST = {
@@ -31,15 +33,6 @@ export interface CustomRequestCapabilities {
   inputUrlError(urls: ReadonlyArray<string | null | undefined>, count?: number): string | undefined
 }
 
-export function getByPath(source: unknown, path: string | undefined): unknown {
-  if (!path) return source
-  return path.split('.').filter(Boolean).reduce<unknown>((current, key) => {
-    if (current == null) return undefined
-    if (/^\d+$/.test(key) && Array.isArray(current)) return current[Number(key)]
-    if (typeof current === 'object') return (current as Record<string, unknown>)[key]
-    return undefined
-  }, source)
-}
 
 export function resolveCustomProviderModel(provider: CustomProviderDefinition, model: string): CustomProviderDefinition {
   const override = provider.modelOverrides?.find((item) => item.models.some((pattern) => {

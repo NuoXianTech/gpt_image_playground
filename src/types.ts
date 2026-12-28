@@ -1,10 +1,10 @@
-import type { IMAGE_BACKGROUNDS, IMAGE_COMPLEXITIES, IMAGE_PARAMETER_VALUES, IMAGE_SAFETY_TOLERANCES, IMAGE_THINKING_LEVELS, OUTPUT_FORMATS } from './domain/image/parameterSchema'
+import type { IMAGE_BACKGROUNDS, IMAGE_COMPLEXITIES, IMAGE_PARAMETER_VALUES, IMAGE_THINKING_LEVELS, OUTPUT_FORMATS } from './domain/image/parameterSchema'
 
-export type { AccountUser, AccountSession, AdminOverview, AuditEntry, AdminPage, PublicSiteSettings, SiteSettings, ManagedAnnouncement } from '../server/types'
+export type { AccountUser, AccountSession, AdminOverview, AuditEntry, AdminPage, PublicSiteSettings, SiteSettings, ManagedAnnouncement, ManagedModel, ManagedModelDefault, ManagedModelGroup, ManagedChannel, GenerationConfig } from '../server/types'
 
 export {
   GIF_FRAME_COUNT_RANGE, GIF_FRAME_DURATION_RANGE, IMAGE_BACKGROUNDS, IMAGE_COMPLEXITIES, IMAGE_PARAMETER_VALUES,
-  IMAGE_SAFETY_TOLERANCES, IMAGE_THINKING_LEVELS, OUTPUT_COMPRESSION_RANGE, OUTPUT_FORMATS, OUTPUT_IMAGE_COUNT_RANGE,
+  IMAGE_THINKING_LEVELS, OUTPUT_COMPRESSION_RANGE, OUTPUT_FORMATS, OUTPUT_IMAGE_COUNT_RANGE,
 } from './domain/image/parameterSchema'
 
 // ===== 设置 =====
@@ -24,7 +24,7 @@ export const ZIP_DOWNLOAD_ROUTE_VALUES = [
 ] as const
 export type ZipDownloadRoute = typeof ZIP_DOWNLOAD_ROUTE_VALUES[number]
 export const DEFAULT_ZIP_DOWNLOAD_ROUTES: ZipDownloadRoute[] = ['task-selection', 'favorite-collection-selection']
-export type BuiltInApiProvider = 'openai' | 'google' | 'xai' | 'bytedance' | 'new-api' | 'sb2api-async' | 'fal'
+export type BuiltInApiProvider = 'openai' | 'google' | 'xai' | 'bytedance' | 'new-api' | 'sb2api-async'
 export type ApiProvider = BuiltInApiProvider | string
 export type CustomProviderTemplate = 'http-image'
 export const DEFAULT_STREAM_PARTIAL_IMAGES = 1
@@ -266,7 +266,6 @@ export interface TaskParams {
   output_format: typeof OUTPUT_FORMATS[number]
   output_compression: number | null
   moderation: typeof IMAGE_PARAMETER_VALUES.moderation[number]
-  safety_tolerance?: typeof IMAGE_SAFETY_TOLERANCES[number]
   n: number
   transparent_output: boolean
   background?: typeof IMAGE_BACKGROUNDS[number]
@@ -354,9 +353,8 @@ export interface RemoteImageOutput {
 }
 
 export interface TaskAsyncJob {
-  kind: 'fal' | 'custom'
+  kind: 'custom'
   jobId: string
-  endpoint?: string
   recoverable: boolean
 }
 
@@ -382,16 +380,6 @@ export interface TaskRecord {
   /** 生成时使用的模型 ID */
   apiModel?: string
   asyncJob?: TaskAsyncJob
-  /** 旧版 fal.ai 队列请求 ID */
-  falRequestId?: string
-  /** fal.ai 队列 endpoint，用于连接断开后的状态和结果查询 */
-  falEndpoint?: string
-  /** fal.ai 任务连接断开后是否等待自动恢复 */
-  falRecoverable?: boolean
-  /** 自定义异步服务商任务 ID，用于重启后继续查询结果 */
-  customTaskId?: string
-  /** 自定义异步任务是否等待自动恢复 */
-  customRecoverable?: boolean
   /** API 返回的实际生效参数，用于标记与请求值不一致的情况 */
   actualParams?: Partial<TaskParams>
   /** 输出图片对应的实际生效参数，key 为 outputImages 中的图片 id */
@@ -664,27 +652,6 @@ export interface ResponsesApiResponse {
     moderation?: string
     n?: number
   }>
-}
-
-export interface FalImageFile {
-  url?: string
-  content_type?: string
-  file_name?: string
-  width?: number
-  height?: number
-  b64_json?: string
-  base64?: string
-  data?: string
-}
-
-export interface FalApiResponse {
-  grounding_metadata?: unknown[]
-  images?: FalImageFile[]
-  image?: FalImageFile | string
-  svg?: FalImageFile | string
-  preview_image?: FalImageFile | null
-  url?: string
-  seed?: number
 }
 
 // ===== 云同步配置 =====

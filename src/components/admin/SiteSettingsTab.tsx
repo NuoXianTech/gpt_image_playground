@@ -2,8 +2,9 @@ import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import type { AccountSession, SiteSettings } from '../../types'
 import { adminErrorMessage, AdminApiError, adminRequest } from '../../lib/adminApi'
-import { t } from '../../lib/i18n'
+import { getLanguage, t } from '../../lib/i18n'
 import { useSiteSettings } from '../../lib/siteSettings'
+import { useStore } from '../../store'
 import ViewportTooltip from '../ViewportTooltip'
 import Button from '../Button'
 import { Switch } from '../Switch'
@@ -18,13 +19,16 @@ export default function SiteSettingsTab({ session, refresh, onSessionChange }: {
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [saved, setSaved] = useState(false)
-  const [error, setError] = useState('')
+  const showToast = useStore((s) => s.showToast)
+  const [testEmail, setTestEmail] = useState(session.user?.email ?? '')
+  const [testBusy, setTestBusy] = useState(false)
+  const [testSent, setTestSent] = useState(false)
+  const [dirty, setDirty] = useState(false)
   const portValid = port.trim() !== '' && Number.isInteger(Number(port)) && Number(port) >= 1 && Number(port) <= 65535
 
   useEffect(() => {
     const controller = new AbortController()
     setLoading(true)
-    setError('')
     setSaved(false)
     void adminRequest<SiteSettings>('admin/settings', { signal: controller.signal })
       .then((value) => {
@@ -33,23 +37,24 @@ export default function SiteSettingsTab({ session, refresh, onSessionChange }: {
         setSavedPort(String(value.smtp.port))
         setPassword('')
         setClearPassword(false)
+        setDirty(false)
+        setTestSent(false)
       })
       .catch((err: unknown) => {
         if (controller.signal.aborted) return
         if (err instanceof AdminApiError && err.status === 401) onSessionChange(null)
-        setError(adminErrorMessage(err))
+        showToast(adminErrorMessage(err), 'error')
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false)
       })
     return () => controller.abort()
-  }, [refresh, onSessionChange])
+  }, [refresh, onSessionChange, showToast])
 
   const save = async (event: FormEvent) => {
     event.preventDefault()
     if (!settings || busy || !portValid) return
     setBusy(true)
-    setError('')
     setSaved(false)
     try {
       const value = await adminRequest<SiteSettings>('admin/settings', {
@@ -61,25 +66,43 @@ export default function SiteSettingsTab({ session, refresh, onSessionChange }: {
       setPassword('')
       setClearPassword(false)
       setSaved(true)
-      useSiteSettings.setState({ settings: { name: value.name, allowRegistration: value.allowRegistration } })
+      setDirty(false)
+      setTestSent(false)
+      useSiteSettings.setState({ settings: { name: value.name, allowRegistration: value.allowRegistration, emailEnabled: value.emailEnabled, requireEmailVerification: value.requireEmailVerification } })
     } catch (err) {
       if (err instanceof AdminApiError && err.status === 401) onSessionChange(null)
-      setError(adminErrorMessage(err))
+      showToast(adminErrorMessage(err), 'error')
     } finally {
       setBusy(false)
     }
   }
 
+  const sendTest = async () => {
+    if (busy || testBusy || dirty) return
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(testEmail.trim())) { showToast(t('account.emailInvalid'), 'error'); return }
+    setTestBusy(true)
+    setTestSent(false)
+    try {
+      await adminRequest('admin/mail/test', { body: { email: testEmail, language: getLanguage() }, csrfToken: session.csrfToken ?? undefined })
+      setTestSent(true)
+    } catch (err) {
+      if (err instanceof AdminApiError && err.status === 401) onSessionChange(null)
+      showToast(adminErrorMessage(err), 'error')
+    } finally {
+      setTestBusy(false)
+    }
+  }
+
   return (
     <div className="space-y-4">
-      {error && <p role="alert" className="rounded-xl bg-tint-red px-4 py-3 text-sm text-tone-red">{error}</p>}
-      {loading ? <p role="status" className="py-12 text-center text-sm text-fg-muted">{t('admin.loading')}</p> : settings && <form onSubmit={save}>
-        <fieldset disabled={busy} className="space-y-5">
+      {loading ? <p role="status" className="py-12 text-center text-sm text-fg-muted">{t('admin.loading')}</p> : settings && <form onSubmit={save} onChange={() => { setDirty(true); setSaved(false); setTestSent(false) }}>
+        <fieldset disabled={busy || testBusy} className="space-y-5">
           <div className={`${SETTING_CARD_CLASS} space-y-4`}>
             <label className="block text-sm font-medium">{t('admin.site.name')}
               <input required maxLength={80} value={settings.name} onChange={(event) => setSettings({ ...settings, name: event.target.value })} className={`${INPUT_CLASS} mt-2`} />
             </label>
-            <SettingRow label={t('admin.site.allowRegistration')} control={<Switch checked={settings.allowRegistration} onChange={(checked) => setSettings({ ...settings, allowRegistration: checked })} label={t('admin.site.allowRegistration')} disabled={busy} />} />
+            <SettingRow label={t('admin.site.allowRegistration')} control={<Switch checked={settings.allowRegistration} onChange={(checked) => { setSettings({ ...settings, allowRegistration: checked }); setDirty(true); setSaved(false) }} label={t('admin.site.allowRegistration')} disabled={busy} />} />
+            <SettingRow label={t('admin.site.requireEmailVerification')} control={<Switch checked={settings.requireEmailVerification} onChange={(checked) => { setSettings({ ...settings, requireEmailVerification: checked }); setDirty(true); setSaved(false) }} label={t('admin.site.requireEmailVerification')} disabled={busy} />} />
           </div>
           <div className={SETTING_CARD_CLASS}>
             <h3 className="font-semibold">{t('admin.site.smtp')}</h3>
@@ -101,8 +124,18 @@ export default function SiteSettingsTab({ session, refresh, onSessionChange }: {
               <label className="block text-sm font-medium sm:col-span-2">{t('admin.site.from')}
                 <input type="email" maxLength={254} placeholder="no-reply@example.com" value={settings.smtp.from} onChange={(event) => setSettings({ ...settings, smtp: { ...settings.smtp, from: event.target.value } })} className={`${INPUT_CLASS} mt-2`} />
               </label>
-              <SettingRow label={t('admin.site.secure')} control={<Switch checked={settings.smtp.secure} onChange={(checked) => setSettings({ ...settings, smtp: { ...settings.smtp, secure: checked } })} label={t('admin.site.secure')} disabled={busy} />} />
-              <SettingRow label={t('admin.site.clearPassword')} control={<Switch checked={clearPassword} onChange={(checked) => { setClearPassword(checked); setPassword('') }} label={t('admin.site.clearPassword')} disabled={busy} />} />
+              <SettingRow label={t('admin.site.secure')} control={<Switch checked={settings.smtp.secure} onChange={(checked) => { setSettings({ ...settings, smtp: { ...settings.smtp, secure: checked } }); setDirty(true); setSaved(false) }} label={t('admin.site.secure')} disabled={busy} />} />
+              <SettingRow label={t('admin.site.clearPassword')} control={<Switch checked={clearPassword} onChange={(checked) => { setClearPassword(checked); setPassword(''); setDirty(true); setSaved(false) }} label={t('admin.site.clearPassword')} disabled={busy} />} />
+            </div>
+            <div className="mt-5 border-t border-border pt-4">
+              <label className="block text-sm font-medium">{t('admin.site.testRecipient')}
+                <div className="mt-2 flex flex-wrap items-center gap-3">
+                  <input type="email" maxLength={254} value={testEmail} onChange={(event) => { event.stopPropagation(); setTestEmail(event.target.value); setTestSent(false) }} className={`${INPUT_CLASS} min-w-0 flex-1`} />
+                  <Button disabled={dirty || !settings.emailEnabled} onClick={() => void sendTest()}>{t(testBusy ? 'account.submitting' : 'admin.site.sendTest')}</Button>
+                </div>
+              </label>
+              <p className="mt-2 text-sm text-fg-muted">{t('admin.site.testHint')}</p>
+              {testSent && <p role="status" className="mt-2 text-sm text-tone-green">{t('admin.site.testSent')}</p>}
             </div>
           </div>
           <div className="flex items-center gap-4">

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_PARAMS, type ApiProfile } from '../types'
-import { createDefaultFalProfile, createDefaultOpenAIProfile } from '../providers/profileConfig'
+import { createDefaultOpenAIProfile } from '../providers/profileConfig'
 import { DEFAULT_SETTINGS, getActiveApiProfile, normalizeSettings } from '../store/settingsSchema'
 import { callImageApi } from '../providers/registry'
 import { appendModerationDetails } from '../providers/imagePipeline'
@@ -78,17 +78,6 @@ describe('GPT Image 2.6 parameter compatibility', () => {
   it('falls back to bitmap output in Agent mode', () => {
     const next = normalizeParamsForSettings(params, createSettings({ model: 'gpt-image-2.6-flare' }), { agent: true })
     expect(next).toMatchObject({ complexity: 'low', output_format: 'png' })
-  })
-
-  it('keeps 2.6 params on fal.ai and limits SVG output to one image', () => {
-    const fal = createDefaultFalProfile({ apiKey: 'fal-key', model: 'openai/gpt-image-2.6/sunburst' })
-    const settings = normalizeSettings({ ...DEFAULT_SETTINGS, profiles: [fal], activeProfileId: fal.id })
-    expect(normalizeParamsForSettings({ ...params, n: 3 }, settings)).toMatchObject({ quality: 'high', complexity: 'low', output_format: 'svg', n: 1 })
-    expect(normalizeParamsForSettings({ ...params, output_format: 'gif' }, settings).output_format).toBe('gif')
-
-    const fal25 = createDefaultFalProfile({ apiKey: 'fal-key', model: 'openai/gpt-image-2.5/sunburst' })
-    const settings25 = normalizeSettings({ ...DEFAULT_SETTINGS, profiles: [fal25], activeProfileId: fal25.id })
-    expect(normalizeParamsForSettings(params, settings25)).toMatchObject({ quality: 'max', complexity: 'auto', output_format: 'png' })
   })
 
   it('applies Codex CLI restrictions to 2.6 params', () => {

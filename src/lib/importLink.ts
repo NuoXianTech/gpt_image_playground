@@ -1,7 +1,7 @@
 import { DEFAULT_STREAM_PARTIAL_IMAGES, type ApiProfile, type AppSettings } from '../types'
 import { t, translateMessage } from './i18n'
 import { isRecord } from './isRecord'
-import { createDefaultOpenAIProfile, DEFAULT_FAL_BASE_URL, getCustomProviderDefinition, shouldReturnBase64 } from '../providers/profileConfig'
+import { createDefaultOpenAIProfile, getCustomProviderDefinition, shouldReturnBase64 } from '../providers/profileConfig'
 import { normalizeSettings } from '../store/settingsSchema'
 import { isBuiltInProvider } from '../providers/providerOptions'
 import { hasSameProfileEndpoint, normalizeProfileBaseUrl } from './defaultApiUrl'
@@ -117,7 +117,7 @@ export function describeImportLink(params: URLSearchParams, settings: AppSetting
     try {
       // 输入和流程与 buildApiUrl 发请求时完全一致，不能先折叠空白：URL 解析会删除中间的 Tab 和换行，折叠成空格会让预览与实际主机不符
       const base = normalizeProfileBaseUrl(profile.provider, profile.baseUrl)
-      const url = new URL(base || (profile.provider === 'fal' ? DEFAULT_FAL_BASE_URL : ''))
+      const url = new URL(base)
       const path = url.pathname === '/' && !base.endsWith('/') ? '' : url.pathname
       return `${url.protocol}//${url.host}${clip(path + url.search, 40)}`
     } catch {

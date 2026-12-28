@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { BUILT_IN_PROVIDER_IDS, createDefaultOpenAIProfile, DEFAULT_FAL_BASE_URL, normalizeApiProfile } from '../providers/profileConfig'
+import { BUILT_IN_PROVIDER_IDS, createDefaultOpenAIProfile, normalizeApiProfile } from '../providers/profileConfig'
 import { DEFAULT_SETTINGS, normalizeSettings } from '../store/settingsSchema'
 import { importCustomProviderSettingsFromJson } from '../providers/presetMerge'
 import { setLanguage } from './i18n'
@@ -268,7 +268,7 @@ describe('内置服务商分享链接', () => {
     expect(params.has('streamImages')).toBe(responses || provider === 'google')
     expect(params.has('streamPartialImages')).toBe(responses)
     expect(params.has('codexCli')).toBe(responses || provider === 'sb2api-async')
-    expect(params.has('responseFormatB64Json')).toBe(!['google', 'fal'].includes(provider))
+    expect(params.has('responseFormatB64Json')).toBe(!['google'].includes(provider))
     expect(params.has('svgReasoningEffort')).toBe(responses)
     const next = normalizeSettings(buildSettingsFromUrlParams(DEFAULT_SETTINGS, params))
     const imported = next.profiles.find((item) => item.id === next.activeProfileId)!
@@ -290,14 +290,7 @@ describe('内置服务商分享链接', () => {
     expect(new URL(createProfileImportUrl(page, profile, undefined, { ...SHARE_OPTIONS, includeApiKey: false })).searchParams.has('apiKey')).toBe(false)
   })
 
-  it.each(['', DEFAULT_FAL_BASE_URL, 'https://example.test/relay///'])('保留 fal 地址 %j 的请求行为', (baseUrl) => {
-    const profile = normalizeApiProfile({ provider: 'fal', baseUrl })
-    const params = new URL(createProfileImportUrl('https://example.test', profile, undefined, SHARE_OPTIONS)).searchParams
-    const next = normalizeSettings(buildSettingsFromUrlParams(DEFAULT_SETTINGS, params))
-    expect(next.profiles.find((item) => item.id === next.activeProfileId)?.baseUrl).toBe(profile.baseUrl)
-  })
-
-  it.each([{ description: '配置说明' }, { selectedModel: 'second' }, { apiProxy: true }, { providerDrafts: { fal: { model: 'example' } } }])('通过 JSON 保留复杂字段 %j', (patch) => {
+  it.each([{ description: '配置说明' }, { selectedModel: 'second' }, { apiProxy: true }, { providerDrafts: { google: { model: 'example' } } }])('通过 JSON 保留复杂字段 %j', (patch) => {
     const source = normalizeApiProfile({ provider: 'openai', model: 'first, second', apiKey: 'example', ...patch })
     const params = new URL(createProfileImportUrl('https://example.test', source, undefined, SHARE_OPTIONS)).searchParams
     expect(JSON.parse(params.get('settings')!).profiles[0]).toMatchObject(patch)
@@ -332,28 +325,6 @@ describe('内置服务商分享链接', () => {
     expect(parsed.svgReasoningEffort).toBeUndefined()
     expect(parsed.streamPartialImages).toBeUndefined()
     expect(parsed.reasoningEffort).toBe(provider === 'google' ? 'high' : undefined)
-  })
-
-  it('fal 分享链接保留 svgModel 但忽略不支持的 svgReasoningEffort 与 reasoningEffort', () => {
-    const source = normalizeApiProfile({
-      id: 'fal-svg',
-      provider: 'fal',
-      apiKey: 'fal-key',
-      svgModel: 'gpt-6.2-sol',
-      svgReasoningEffort: 'high',
-      reasoningEffort: 'high',
-    })
-    const params = new URL(createProfileImportUrl('https://example.test', source, undefined, SHARE_OPTIONS)).searchParams
-    expect(params.get('svgModel')).toBe('gpt-6.2-sol')
-    expect(params.has('svgReasoningEffort')).toBe(false)
-    expect(params.has('reasoningEffort')).toBe(false)
-    const imported = normalizeSettings(buildSettingsFromUrlParams(DEFAULT_SETTINGS, params))
-    expect(imported.profiles.find((item) => item.id === imported.activeProfileId)).toMatchObject({
-      provider: 'fal',
-      svgModel: 'gpt-6.2-sol',
-      svgReasoningEffort: undefined,
-      reasoningEffort: undefined,
-    })
   })
 })
 

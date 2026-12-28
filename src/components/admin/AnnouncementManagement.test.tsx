@@ -103,7 +103,7 @@ it('保存失败保留编辑弹窗，取消不会改动列表', async () => {
   editInput(dialogs.querySelector('input')!, '未保存的标题')
   vi.mocked(fetch).mockResolvedValueOnce(Response.json({ error: 'invalid_input' }, { status: 400 }))
   await act(async () => dialogs.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
-  expect(dialogs.querySelector('[role="alert"]')?.textContent).toBe('请检查填写的内容')
+  expect(useStore.getState().toast?.message).toBe('请检查填写的内容')
   expect(dialogs.querySelector<HTMLInputElement>('input')?.value).toBe('未保存的标题')
   act(() => Array.from(dialogs.querySelectorAll('button')).find((button) => button.textContent === '取消')!.click())
   expect(dialogs.children).toHaveLength(0)
@@ -149,7 +149,7 @@ it.each([
   const condition = Array.from(dialogs.querySelectorAll('label')).find((label) => label.textContent?.startsWith('条件 JSON'))!.querySelector('textarea')!
   editInput(condition, value.value)
   await act(async () => dialogs.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
-  expect(dialogs.querySelector('[role="alert"]')?.textContent).toBe(value.error)
+  expect(useStore.getState().toast?.message).toBe(value.error)
   expect(vi.mocked(fetch).mock.calls.some(([, opts]) => opts?.method === 'POST')).toBe(false)
 })
 
@@ -162,7 +162,7 @@ it('可以清除条件及移除语言，重复语言代码会阻止提交', asyn
   act(() => Array.from(dialogs.querySelectorAll('button')).find((button) => button.textContent === '添加语言')!.click())
   editInput(dialogs.querySelectorAll<HTMLInputElement>('input[placeholder="en / zh-CN / en-US"]')[1], 'en')
   await act(async () => dialogs.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
-  expect(dialogs.querySelector('[role="alert"]')?.textContent).toContain('不重复的语言代码')
+  expect(useStore.getState().toast?.message).toContain('不重复的语言代码')
   const remove = Array.from(dialogs.querySelectorAll('button')).filter((button) => button.textContent === '移除语言')
   act(() => remove[1].click())
   act(() => Array.from(dialogs.querySelectorAll('button')).find((button) => button.textContent === '移除语言')!.click())

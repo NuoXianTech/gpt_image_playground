@@ -17,7 +17,7 @@ const session: AccountSession = {
   bootstrapRequired: false,
 }
 const anonymous: AccountSession = { user: null, csrfToken: null, bootstrapRequired: false }
-const site = { name: '测试站点', announcement: '', allowRegistration: true }
+const site = { name: '测试站点', announcement: '', allowRegistration: true, emailEnabled: false, requireEmailVerification: false }
 const initialAccount = useAccount.getState()
 const initialPage = useAppPage.getState()
 const initialSite = useSiteSettings.getState()
@@ -94,7 +94,7 @@ it('后台登录弹窗保留目标，切换登录注册模式后成功登录进�
   act(() => navigateApp('admin'))
   expect(window.location.pathname).toBe('/')
   expect(app.textContent).toBe('生图首页')
-  act(() => Array.from(dialogs.querySelectorAll('button')).find((button) => button.textContent === '没有账号？注册')!.click())
+  act(() => Array.from(dialogs.querySelectorAll('button')).find((button) => button.textContent === '注册账号')!.click())
   expect(useAppPage.getState().pendingAdmin).toBe(true)
   expect(dialogs.querySelector('h2')?.textContent).toBe('注册')
   await act(async () => useAccount.getState().setSession(session))

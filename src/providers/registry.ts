@@ -5,12 +5,11 @@ import { supportsNativeTransparentBackground } from '../domain/image/modelCatalo
 import { getActiveApiProfile, normalizeSettings } from '../store/settingsSchema'
 import { callModelCompatImageApi, fetchOpenAICompatModels, fetchXaiModels } from './compatAdapters'
 import { OPENAI_IMAGE_TASK_PROVIDER, SUB2API_PROVIDER } from './customProviderSchema'
-import { callFalAiImageApi, fetchFalModels, getFalQueuedImageResult } from './fal'
 import { callGoogleImageApi, fetchGoogleModels } from './google'
 import { callCustomHttpImageApi, getCustomQueuedImageResult, pollCustomTaskResult } from './httpTemplate'
 import { callConcurrentImageRequests, prepareImageApiRequest, prepareImagePipelineRequest, type CallApiOptions, type CallApiResult } from './imagePipeline'
 import { callOpenAIImageApi } from './openai'
-import { DEFAULT_BASE_URL, DEFAULT_FAL_BASE_URL, DEFAULT_FAL_MODEL_LIST, getDefaultModelForMode, getDefaultStreamImages, NATIVE_IMAGE_PROVIDERS } from './profileConfig'
+import { DEFAULT_BASE_URL, getDefaultModelForMode, getDefaultStreamImages, NATIVE_IMAGE_PROVIDERS } from './profileConfig'
 import { BUILT_IN_PROFILE_OPTIONS, CUSTOM_PROFILE_OPTIONS } from './providerOptions'
 import type { ProviderAdapter } from './types'
 
@@ -116,17 +115,6 @@ const builtins = {
   'sb2api-async': {
     ...sub2api, kind: 'builtin', features: { ...sub2api.features, modelList: true }, fetchModels: fetchCompatible,
   },
-  fal: {
-    id: 'fal', label: 'fal.ai', kind: 'builtin',
-    defaults: { baseUrl: DEFAULT_FAL_BASE_URL, apiVersion: 'v1', apiKeyPlaceholder: 'FAL_KEY', defaultModel: DEFAULT_FAL_MODEL_LIST },
-    features: { ...IMAGE_FEATURES, ...BUILT_IN_PROFILE_OPTIONS.fal, asyncRecovery: true, nativeTransparent: (model) => supportsNativeTransparentBackground({ provider: 'fal', model, apiMode: 'images' }) },
-    fetchModels: (profile, opts) => fetchFalModels(profile, opts.signal, opts.mapping),
-    generate: callFalAiImageApi,
-    async pollAsyncJob(profile, job, params, signal) {
-      if (!job.endpoint) throw new Error(t('runtimeErrors.falAsyncTaskMissingEndpoint'))
-      return getFalQueuedImageResult(profile, job.endpoint, job.jobId, params, signal)
-    },
-  },
 } satisfies Record<BuiltInApiProvider, ProviderAdapter>
 
 export const builtinAdapters: ReadonlyMap<string, ProviderAdapter> = new Map(Object.entries(builtins))
@@ -160,7 +148,7 @@ export async function fetchProviderModels(profile: ApiProfile, signal: AbortSign
   return adapter.fetchModels(profile, { useProxy, signal })
 }
 
-export async function pollProviderAsyncJob(settings: Pick<AppSettings, 'customProviders'>, profile: ApiProfile, job: { jobId: string; endpoint?: string }, params: TaskParams, signal?: AbortSignal): Promise<CallApiResult> {
+export async function pollProviderAsyncJob(settings: Pick<AppSettings, 'customProviders'>, profile: ApiProfile, job: { jobId: string }, params: TaskParams, signal?: AbortSignal): Promise<CallApiResult> {
   const adapter = getProviderAdapter(settings, profile.provider)
   if (!adapter.pollAsyncJob) throw new Error(t('runtimeErrors.providerDoesNotSupportAsyncRecovery', { provider: localizeApiProviderLabel(profile.provider, adapter.label) }))
   return adapter.pollAsyncJob(profile, job, params, signal)

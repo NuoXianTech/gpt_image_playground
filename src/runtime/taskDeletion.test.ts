@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_PARAMS } from '../types'
 import type { AgentConversation } from '../types'
-import { createDefaultFalProfile, createDefaultOpenAIProfile } from '../providers/profileConfig'
+import { createDefaultOpenAIProfile } from '../providers/profileConfig'
 import { DEFAULT_SETTINGS, normalizeSettings } from '../store/settingsSchema'
 import { deleteAgentRoundFromConversation, getActiveAgentRounds, getAgentConversationTaskIds, getAgentRoundTaskIds, normalizeAgentConversations, remapAgentRoundMentionsForPathChange } from '../lib/agentConversationState'
 import { buildAgentApiInput } from '../lib/agentInputBuilder'
@@ -14,10 +14,6 @@ vi.mock('../lib/db', async () => (await import('../test/storeTestHarness')).dbMo
 vi.mock('../providers/registry', async (importOriginal) => ({
   ...await importOriginal<typeof import('../providers/registry')>(),
   ...(await import('../test/storeTestHarness')).registryMock,
-}))
-vi.mock('../providers/fal', async (importOriginal) => ({
-  ...await importOriginal<typeof import('../providers/fal')>(),
-  ...(await import('../test/storeTestHarness')).falMock,
 }))
 vi.mock('../lib/transparentImage', async () => (await import('../test/storeTestHarness')).transparentImageMock)
 vi.mock('../lib/agentApi', async (importOriginal) => ({
@@ -72,10 +68,7 @@ describe('custom task deletion cancels polling', () => {
         vi.mocked(callImageApi).mockImplementationOnce(api.callImageApi)
         await submitTask()
       } else {
-        await putDbTask(task({
-          id: 'cancel-task', apiProvider: profile.provider, apiProfileId: profile.id, apiModel: profile.model,
-          status: 'running', customTaskId: 'job-1',
-        }))
+        await putDbTask(task({ id: 'cancel-task', apiProvider: profile.provider, apiProfileId: profile.id, apiModel: profile.model, status: 'running', asyncJob: { kind: 'custom', jobId: 'job-1', recoverable: false } }))
         await initStore()
       }
       await vi.advanceTimersByTimeAsync(1)
@@ -1262,32 +1255,6 @@ describe('task deletion', () => {
 
     expect(useStore.getState().tasks).toEqual([])
     expect(useStore.getState().detailTaskId).toBeNull()
-  })
-
-  it('does not schedule fal recovery after a deleted task rejects late', async () => {
-    const request = deferred<Awaited<ReturnType<typeof callImageApi>>>()
-    const falProfile = createDefaultFalProfile({ id: 'fal-profile', apiKey: 'fal-key' })
-    vi.mocked(callImageApi).mockImplementationOnce((opts) => {
-      opts.onFalRequestEnqueued?.({ requestId: 'fal-request', endpoint: 'fal-endpoint' })
-      return request.promise
-    })
-    useStore.setState({
-      settings: normalizeSettings({ ...DEFAULT_SETTINGS, profiles: [falProfile], activeProfileId: falProfile.id }),
-      appMode: 'gallery',
-      prompt: 'prompt',
-      params: { ...DEFAULT_PARAMS },
-    })
-
-    await submitTask()
-    await vi.waitFor(() => expect(callImageApi).toHaveBeenCalledTimes(1))
-    await removeTask(useStore.getState().tasks[0])
-    const setTimeoutSpy = vi.spyOn(globalThis, 'setTimeout')
-    request.reject(new Error('Failed to fetch'))
-    await request.promise.catch(() => {})
-
-    expect(useStore.getState().tasks).toEqual([])
-    expect(setTimeoutSpy).not.toHaveBeenCalled()
-    setTimeoutSpy.mockRestore()
   })
 
   it('does not schedule custom recovery after a deleted task rejects late', async () => {

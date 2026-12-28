@@ -44,21 +44,21 @@ describe('AgentSettingsTab', () => {
       apiMode: 'images',
       model: 'gemini-3.1-flash-image, gemini-3.1-pro',
     })
-    const falImage = createDefaultOpenAIProfile({
-      id: 'fal-image',
-      name: 'fal 图像',
-      provider: 'fal',
-      apiKey: 'fal-key',
-      model: 'google/nano-banana-2.1, xai/grok-imagine-image',
-      selectedModel: 'google/nano-banana-2.1',
+    const image = createDefaultOpenAIProfile({
+      id: 'xai-image',
+      name: 'xAI 图像',
+      provider: 'xai',
+      apiKey: 'xai-key',
+      model: 'grok-imagine-image-2.0, grok-imagine-image-2.0-pro',
+      selectedModel: 'grok-imagine-image-2.0',
     })
 
     const hybridDraft = {
       ...normalizeSettings({
-        profiles: [googleText, newApiText, falImage],
-        activeProfileId: falImage.id,
+        profiles: [googleText, newApiText, image],
+        activeProfileId: image.id,
         agentApiConfigMode: 'hybrid',
-        agentImageProfileId: falImage.id,
+        agentImageProfileId: image.id,
       }),
       agentTextProfileId: googleText.id,
     }
@@ -67,7 +67,7 @@ describe('AgentSettingsTab', () => {
     expect(hybridHtml).toContain('支持 Responses API、Google 或 New API 的文本模型配置')
     expect(hybridHtml).toContain('允许 Agent 搜索互联网或读取网页内容（需所用模型和接口支持）')
     expect(hybridHtml).toContain('Google 文本 · Google · gemini-3-pro')
-    expect(hybridHtml).toContain('fal 图像 · fal.ai · google/nano-banana-2.1')
+    expect(hybridHtml).toContain('xAI 图像 · xAI · grok-imagine-image-2.0')
 
     // 打开下拉框验证 New API 的 Gemini 3+ 文本配置也出现在选项中
     act(() => {
@@ -78,8 +78,8 @@ describe('AgentSettingsTab', () => {
     expect(container.textContent).toContain('New API Gemini · New API · gemini-3.1-pro')
 
     const nativeDraft = normalizeSettings({
-      profiles: [googleText, newApiText, falImage],
-      activeProfileId: falImage.id,
+      profiles: [googleText, newApiText, image],
+      activeProfileId: image.id,
       agentApiConfigMode: 'native',
     })
     const nativeHtml = renderToStaticMarkup(<AgentSettingsTab draft={nativeDraft} commitSettings={vi.fn()} />)

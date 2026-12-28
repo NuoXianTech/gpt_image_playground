@@ -3,6 +3,7 @@ import type { FormEvent } from 'react'
 import type { AccountSession, ManagedAnnouncement } from '../../types'
 import { AdminApiError, adminErrorMessage, adminRequest } from '../../lib/adminApi'
 import { t } from '../../lib/i18n'
+import { useStore } from '../../store'
 import AppModal from '../AppModal'
 import Button from '../Button'
 import { Switch } from '../Switch'
@@ -20,19 +21,18 @@ export default function AnnouncementEditModal({ item, session, onClose, onSaved,
   })
   const [locales, setLocales] = useState<AnnouncementLocaleDraft[]>(() => Object.entries(item?.locales ?? {}).map(([code, values]) => ({ code, values })))
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+  const showToast = useStore((s) => s.showToast)
 
   const save = async (event: FormEvent) => {
     event.preventDefault()
     if (busy) return
-    if (!draft.title.trim() || !draft.content.trim() || Boolean(draft.actionUrl.trim()) !== Boolean(draft.actionLabel.trim())) { setError(t('admin.errors.invalid_input')); return }
+    if (!draft.title.trim() || !draft.content.trim() || Boolean(draft.actionUrl.trim()) !== Boolean(draft.actionLabel.trim())) { showToast(t('admin.errors.invalid_input'), 'error'); return }
     let when: unknown
-    try { when = draft.when.trim() ? JSON.parse(draft.when) : undefined } catch { setError(t('admin.announcement.invalidConditionJson')); return }
-    if (!isAnnouncementConditionValid(when)) { setError(t('admin.announcement.invalidCondition')); return }
+    try { when = draft.when.trim() ? JSON.parse(draft.when) : undefined } catch { showToast(t('admin.announcement.invalidConditionJson'), 'error'); return }
+    if (!isAnnouncementConditionValid(when)) { showToast(t('admin.announcement.invalidCondition'), 'error'); return }
     const codes = locales.map((row) => row.code.trim())
-    if (codes.some((code) => !/^[a-zA-Z]{2,8}(?:-[a-zA-Z0-9]{1,8})*$/.test(code)) || new Set(codes.map((code) => code.toLowerCase())).size !== codes.length) { setError(t('admin.announcement.invalidLocales')); return }
+    if (codes.some((code) => !/^[a-zA-Z]{2,8}(?:-[a-zA-Z0-9]{1,8})*$/.test(code)) || new Set(codes.map((code) => code.toLowerCase())).size !== codes.length) { showToast(t('admin.announcement.invalidLocales'), 'error'); return }
     setBusy(true)
-    setError('')
     try {
       await adminRequest(`admin/announcements${item ? `/${encodeURIComponent(item.id)}` : ''}`, {
         body: {
@@ -47,7 +47,7 @@ export default function AnnouncementEditModal({ item, session, onClose, onSaved,
       onSaved()
     } catch (err) {
       if (err instanceof AdminApiError && err.status === 401) onSessionChange(null)
-      setError(adminErrorMessage(err))
+      showToast(adminErrorMessage(err), 'error')
     } finally { setBusy(false) }
   }
 
@@ -92,7 +92,6 @@ export default function AnnouncementEditModal({ item, session, onClose, onSaved,
             <input maxLength={2000} placeholder="https://example.com" value={draft.actionUrl} onChange={(event) => setDraft({ ...draft, actionUrl: event.target.value })} className={`${SETTING_INPUT_CLASS} mt-2`} />
           </label>
         </details>
-        {error && <p role="alert" className="rounded-xl bg-tint-red px-3 py-2 text-sm text-tone-red">{error}</p>}
         <div className="flex justify-end gap-3"><Button onClick={onClose}>{t('common.cancel')}</Button><Button type="submit" variant="primary">{t(busy ? 'admin.saving' : 'admin.save')}</Button></div>
       </fieldset>
     </form>

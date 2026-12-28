@@ -8,7 +8,6 @@ export const PARAMETER_DEFS = {
     quality: ['auto', 'low', 'medium', 'high', 'xhigh', 'max'],
     complexity: ['auto', 'low', 'medium', 'high'],
     moderation: ['auto', 'low'],
-    safety_tolerance: ['1', '2', '3', '4', '5', '6'],
     thinking_level: ['auto', 'minimal', 'low', 'medium', 'high'],
     background: ['auto', 'transparent', 'opaque'],
   },
@@ -22,7 +21,6 @@ export const IMAGE_PARAMETER_VALUES = {
   complexity: IMAGE_COMPLEXITIES,
   moderation: PARAMETER_DEFS.enums.moderation,
 } as const
-export const IMAGE_SAFETY_TOLERANCES = PARAMETER_DEFS.enums.safety_tolerance
 export const IMAGE_THINKING_LEVELS = PARAMETER_DEFS.enums.thinking_level
 export const IMAGE_BACKGROUNDS = PARAMETER_DEFS.enums.background
 export const OUTPUT_IMAGE_COUNT_RANGE = PARAMETER_DEFS.ranges.n
@@ -57,7 +55,6 @@ const schema = {
   quality: { key: 'quality', label: '质量', kind: 'enum', choices: IMAGE_PARAMETER_VALUES.quality, defaultValue: 'auto' },
   complexity: { key: 'complexity', label: '复杂度', kind: 'enum', choices: IMAGE_COMPLEXITIES, defaultValue: 'auto', omitAuto: true },
   moderation: { key: 'moderation', label: '审核等级', kind: 'enum', choices: IMAGE_PARAMETER_VALUES.moderation, defaultValue: 'auto' },
-  safety_tolerance: { key: 'safety_tolerance', label: '安全容忍度', kind: 'enum', choices: IMAGE_SAFETY_TOLERANCES, defaultValue: undefined },
   frame_count: { key: 'frame_count', label: '帧数', kind: 'integer', range: GIF_FRAME_COUNT_RANGE, defaultValue: 9 },
   frame_duration_ms: { key: 'frame_duration_ms', label: '每帧时长', kind: 'integer', range: GIF_FRAME_DURATION_RANGE, defaultValue: 200 },
   output_compression: { key: 'output_compression', label: '压缩率', kind: 'integer', range: OUTPUT_COMPRESSION_RANGE, defaultValue: null, nullable: true },

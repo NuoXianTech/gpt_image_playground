@@ -1,5 +1,6 @@
+import { normalizeApiProfile } from '../providers/profileConfig'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createDefaultFalProfile, createDefaultOpenAIProfile, DEFAULT_RESPONSES_MODEL } from '../providers/profileConfig'
+import { createDefaultOpenAIProfile, DEFAULT_RESPONSES_MODEL } from '../providers/profileConfig'
 import { DEFAULT_SETTINGS, normalizeSettings } from './settingsSchema'
 import { getSelectedImageMentionLabel } from '../lib/promptImageMentions'
 import { cleanStaleAgentInputDrafts } from '../lib/inputDraftState'
@@ -11,10 +12,6 @@ vi.mock('../lib/db', async () => (await import('../test/storeTestHarness')).dbMo
 vi.mock('../providers/registry', async (importOriginal) => ({
   ...await importOriginal<typeof import('../providers/registry')>(),
   ...(await import('../test/storeTestHarness')).registryMock,
-}))
-vi.mock('../providers/fal', async (importOriginal) => ({
-  ...await importOriginal<typeof import('../providers/fal')>(),
-  ...(await import('../test/storeTestHarness')).falMock,
 }))
 vi.mock('../lib/transparentImage', async () => (await import('../test/storeTestHarness')).transparentImageMock)
 vi.mock('../lib/agentApi', async (importOriginal) => ({
@@ -220,7 +217,7 @@ describe('preset deletion state', () => {
       settings: normalizeSettings({
         ...DEFAULT_SETTINGS,
         customProviders: [],
-        profiles: [createDefaultFalProfile({ id: 'user-profile' })],
+        profiles: [normalizeApiProfile({ provider: 'google', id: 'user-profile' })],
         activeProfileId: 'user-profile',
       }),
       dismissedPresetProfileIds: [profile.id],
@@ -937,41 +934,6 @@ describe('getAgentProfileValidationError', () => {
     expect(getAgentProfileValidationError(savedRespSettings, { ...savedResp, apiMode: 'images' })?.message)
       .toContain('原生 Agent 模式需要使用支持 Responses API 的文本模型配置')
   })
-})
-
-it.each([
-  ['openai', 'images', 'gpt-image-2.6-sunburst'],
-  ['google', 'images', 'gemini-nano-banana-3'],
-  ['fal', 'images', 'openai/gpt-image-2.6/sunburst'],
-  ['xai', 'images', 'grok-imagine-image-2.0'],
-  ['bytedance', 'images', 'doubao-seedream-5-5-260825'],
-  ['new-api', 'responses', 'gemini-3-pro'],
-] as const)('off 模式下 %s (%s / %s) 切入 Agent 时引导切换混合模式并直达 Agent 配置页', (provider, apiMode, model) => {
-  const profile = createDefaultOpenAIProfile({
-    id: `p-${provider}`,
-    provider,
-    apiMode,
-    apiKey: 'test-key',
-    model,
-  })
-  const setShowSettings = vi.fn()
-  useStore.setState({
-    settings: normalizeSettings({ profiles: [profile], activeProfileId: profile.id, agentApiConfigMode: 'off' }),
-    appMode: 'gallery',
-    confirmDialog: null,
-    setConfirmDialog: useStore.getInitialState().setConfirmDialog,
-    setShowSettings,
-  })
-  useStore.getState().setAppMode('agent')
-  const dialog = useStore.getState().confirmDialog
-  expect(useStore.getState().appMode).toBe('gallery')
-  expect(dialog?.title).toBe('当前配置不支持原生 Agent 模式')
-  expect(dialog?.message).toContain('设置 → Agent 配置')
-  expect(dialog?.message).toContain('混合')
-  expect(dialog?.message).toContain('文本模型配置驱动当前图像模型')
-  expect(dialog?.confirmText).toBe('前往 Agent 配置')
-  dialog?.action?.()
-  expect(setShowSettings).toHaveBeenCalledWith(true, 'agent')
 })
 
 it('off 模式下多模型配置与 Google 文本配置切入 Agent 时按实际选中模型给出准确弹窗与引导', () => {

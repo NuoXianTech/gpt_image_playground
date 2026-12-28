@@ -1,3 +1,4 @@
+import { fetchModelPages } from '../../shared/apiModels.ts'
 import { shouldReturnBase64 } from './profileConfig'
 import { DEFAULT_STREAM_PARTIAL_IMAGES, type ApiProfile, type ImageApiResponse, type ImageResponseItem, type ResponsesApiResponse, type ResponsesOutputItem, type TaskParams } from '../types'
 import { dataUrlToBlob, imageDataUrlToPngBlob, maskDataUrlToPngBlob } from '../lib/canvasImage'
@@ -503,49 +504,4 @@ export async function executeResponsesImageSingle(
   }
 }
 
-export async function fetchPaginatedModels(options: {
-  endpoint: string
-  headers: Record<string, string>
-  listPath?: string
-  idPath?: string
-  nextCursorPath?: string
-  cursorParam?: string
-  query?: Record<string, string>
-  stripModelPrefix?: boolean
-  signal: AbortSignal
-  requireMappedId?: boolean
-}, fetchPage: (target: string, init: RequestInit) => Promise<Response> = apiFetch): Promise<string[]> {
-  const { endpoint, headers, nextCursorPath, cursorParam, signal } = options
-  const models = new Set<string>()
-  const cursors = new Set<string>()
-  if (Boolean(nextCursorPath) !== Boolean(cursorParam)) throw new Error('模型列表分页映射需要同时填写 nextCursorPath 和 cursorParam')
-  const url = new URL(endpoint, 'http://localhost')
-  for (const [key, value] of Object.entries(options.query ?? {})) url.searchParams.set(key, value)
-  for (;;) {
-    const target = endpoint.startsWith('/') ? url.pathname + url.search : url.href
-    const response = await fetchPage(target, { headers, signal, cache: 'no-store' })
-    if (!response.ok) throw new Error(await getApiErrorMessage(response) || `HTTP ${response.status}`)
-    const page = await response.json()
-    const entries = getByPath(page, options.listPath)
-    if (!Array.isArray(entries)) throw new Error('接口未返回有效的模型列表')
-    let hasModelId = false
-    for (const entry of entries) {
-      const id = getByPath(entry, options.idPath)
-      if (typeof id !== 'string') continue
-      const model = (options.stripModelPrefix ? id.replace(/^models\//, '') : id).trim()
-      if (!model) continue
-      hasModelId = true
-      models.add(model)
-    }
-
-    if (options.requireMappedId && entries.length && !hasModelId) throw new Error('未能从列表项中读取模型 ID，请检查模型列表映射的 idPath')
-    if (!nextCursorPath || !cursorParam) return [...models]
-    const next = getByPath(page, nextCursorPath)
-    if (next == null || next === '') return [...models]
-    if (typeof next !== 'string' && typeof next !== 'number') throw new Error('模型列表分页游标无效')
-    const cursor = String(next)
-    if (cursors.has(cursor)) throw new Error('模型列表分页游标重复')
-    cursors.add(cursor)
-    url.searchParams.set(cursorParam, cursor)
-  }
-}
+export const fetchPaginatedModels = (options: Parameters<typeof fetchModelPages>[0], fetchPage = apiFetch) => fetchModelPages(options, fetchPage, getApiErrorMessage)

@@ -34,20 +34,22 @@ interface ApiSettingsTabProps {
   proxy: { available: boolean, locked: boolean, checked: boolean }
   updateActiveProfile: (patch: Partial<ApiProfile>, commit?: boolean, profileId?: string) => void
   commitSettings: (next: AppSettings) => void
-  onEditProvider: (provider: CustomProviderDefinition | null) => void
+  onEditProvider?: (provider: CustomProviderDefinition | null) => void
   onOpenModelList: () => void
-  onCopyImportUrl: (profile: ApiProfile) => void
+  onCopyImportUrl?: (profile: ApiProfile) => void
+  channel?: boolean
+  apiKeyPlaceholder?: string
 }
 
 export default function ApiSettingsTab({
   draft, activeProfile, activeProfileLocked, adapter, proxy,
-  updateActiveProfile, commitSettings, onEditProvider, onOpenModelList, onCopyImportUrl,
+  updateActiveProfile, commitSettings, onEditProvider, onOpenModelList, onCopyImportUrl, channel = false, apiKeyPlaceholder,
 }: ApiSettingsTabProps) {
   useLanguage()
   const dismissPresetProvider = useStore((s) => s.dismissPresetProvider)
   const setConfirmDialog = useStore((s) => s.setConfirmDialog)
   const showToast = useStore((s) => s.showToast)
-  const presetConfigOnly = isPresetConfigOnlyEnabled()
+  const presetConfigOnly = !channel && isPresetConfigOnlyEnabled()
   const activePresetDescription = getPresetProfileDescription(activeProfile.id)
   const { defaults, features, customProvider: activeCustomProvider } = adapter
   const apiProxyEnabled = proxy.available && proxy.checked
@@ -86,7 +88,7 @@ export default function ApiSettingsTab({
     })),
     ...draft.customProviders.map((provider) => {
       const actions = [
-        ...(!presetConfigOnly && !isPresetProviderLocked(provider.id) ? [{ kind: 'edit' as const, label: t('common.edit'), onClick: () => onEditProvider(provider) }] : []),
+        ...(!presetConfigOnly && !isPresetProviderLocked(provider.id) && onEditProvider ? [{ kind: 'edit' as const, label: t('common.edit'), onClick: () => onEditProvider(provider) }] : []),
         ...(!presetConfigOnly && !isPresetProviderDeletionPrevented(provider.id, draft.profiles) ? [{
           kind: 'delete' as const,
           label: t('common.delete'),
@@ -104,7 +106,7 @@ export default function ApiSettingsTab({
   ]
 
   const providerOptions = [
-    ...(!presetConfigOnly && !activeProfileLocked
+    ...(!channel && !presetConfigOnly && !activeProfileLocked
       ? [{ label: t('common.createCustomProvider'), value: ADD_CUSTOM_PROVIDER_VALUE, variant: 'action' as const }]
       : []),
     ...unorderedProviderOptions.sort((a, b) => {
@@ -137,7 +139,7 @@ export default function ApiSettingsTab({
   const handleProviderTypeChange = (value: string | number) => {
     if (presetConfigOnly || activeProfileLocked) return
     if (value === ADD_CUSTOM_PROVIDER_VALUE) {
-      onEditProvider(null)
+      onEditProvider?.(null)
       return
     }
 
@@ -162,7 +164,7 @@ export default function ApiSettingsTab({
   }
 
   const activeProfileId = activeProfile.id
-  const activeProfileDisplayName = getApiProfileDisplayName(activeProfile)
+  const activeProfileDisplayName = channel ? activeProfile.name : getApiProfileDisplayName(activeProfile)
   const inlineCode = <code className="rounded bg-fill px-1 py-0.5" />
 
   function confirmUnsupportedModels(
@@ -195,12 +197,12 @@ export default function ApiSettingsTab({
 
   return (
     <div className="space-y-4">
-      <div>
+      {!channel && <div>
         <ApiProfileList
           draft={draft}
           activeProfile={activeProfile}
           commitSettings={commitSettings}
-          onCopyImportUrl={onCopyImportUrl}
+          onCopyImportUrl={onCopyImportUrl!}
         />
         {activePresetDescription && (
           <div data-selectable-text className="mt-2.5 flex items-start gap-3 rounded-xl border border-transparent bg-fill px-3.5 py-3 text-sm leading-relaxed text-fg-secondary">
@@ -222,7 +224,7 @@ export default function ApiSettingsTab({
             description={t('apiSettingsTab.showThisConfigurationAndItsModelsIn')}
           />
         )}
-      </div>
+      </div>}
 
       <div className="block">
         <span className="mb-1.5 block text-sm text-fg-secondary">{t('apiSettingsTab.configurationName')}</span>
@@ -275,15 +277,6 @@ export default function ApiSettingsTab({
                 components={{ code: inlineCode }}
               />
             </span>
-          ) : activeProfile.provider === 'fal' ? (
-            <span>
-              <Trans
-                i18n={i18n}
-                i18nKey="apiSettingsTab.falUrlDescription"
-                values={{ baseUrl: defaults.baseUrl }}
-                components={{ code: inlineCode }}
-              />
-            </span>
           ) : defaults.apiVersion !== 'v1' ? (
             <span>
               <Trans
@@ -330,18 +323,18 @@ export default function ApiSettingsTab({
           value={activeProfile.apiKey}
           onChange={(e) => updateActiveProfile({ apiKey: e.target.value })}
           onBlur={(e) => updateActiveProfile({ apiKey: e.target.value }, true)}
-          placeholder={defaults.apiKeyPlaceholder ?? 'sk-...'}
+          placeholder={apiKeyPlaceholder ?? defaults.apiKeyPlaceholder ?? 'sk-...'}
           showLabel={t('apiSettingsTab.showApiKey')}
           hideLabel={t('apiSettingsTab.hideApiKey')}
           className={SETTING_INPUT_CLASS}
         />
-        <div data-selectable-text className="mt-1.5 text-xs leading-relaxed text-fg-muted">
+        {!channel && <div data-selectable-text className="mt-1.5 text-xs leading-relaxed text-fg-muted">
           <Trans
             i18n={i18n}
             i18nKey="apiSettingsTab.apiKeyUrlParamHint"
             components={{ code: inlineCode }}
           />
-        </div>
+        </div>}
       </div>
 
       {features.apiModes.includes('responses') && (
@@ -396,11 +389,7 @@ export default function ApiSettingsTab({
           placeholder={defaultModel}
         />
         <div data-selectable-text className="mt-1.5 text-xs leading-relaxed text-fg-muted">
-          {activeProfile.provider === 'fal' ? (
-            <MarkdownRenderer
-              content={t('apiSettingsTab.supportsGptImageHttpsFalAiExplore')}
-            />
-          ) : activeProfile.provider === 'google' ? (
+          {activeProfile.provider === 'google' ? (
             <Trans i18n={i18n} i18nKey="apiSettingsTab.googleModelsDescription" values={{ defaultModel }} components={{ code: inlineCode }} />
           ) : activeProfile.provider === 'new-api' && isResponsesProfile ? (
             <Trans i18n={i18n} i18nKey="apiSettingsTab.newApiResponsesModelsDescription" values={{ defaultModel: DEFAULT_RESPONSES_MODEL }} components={{ code: inlineCode }} />

@@ -5,7 +5,7 @@ import {
   normalizeCodexCliImageSize, normalizeImageSize, normalizeSeedreamImageSize,
 } from '../../lib/size'
 import {
-  DEFAULT_FAL_IMAGE_SIZE, DEFAULT_IMAGES_MODEL, DEFAULT_SVG_MODEL, getImageGenerationModel, getImageModelFamily,
+  DEFAULT_IMAGES_MODEL, DEFAULT_SVG_MODEL, getImageGenerationModel, getImageModelFamily,
   getImageModelFieldsForProfile, getImageModelOptions, getSeedreamSize, getSeedreamSizeParams, isGeminiTextModel,
   isNanoBanana3, resolveModelSpec, resolveSizePolicy, supportsGptImage26Params,
   supportsGrokQuality, supportsNativeTransparentBackground, usesNativeGeminiTextApi, usesResponsesApi,
@@ -22,10 +22,29 @@ const RATIOS = ['auto', '1:1', '2:3', '3:2', '3:4', '4:3', '4:5', '5:4', '9:16',
 const WIDE_RATIOS = [...RATIOS, '1:4', '4:1', '1:8', '8:1']
 
 describe('GPT Image', () => {
+  it('Nano Banana 3 按接口声明遮罩、背景与 SVG 能力', () => {
+    for (const id of ['google', 'new-api']) {
+      expect(getImageModelFieldsForProfile(profile(id, 'gemini-nano-banana-3'))).toMatchObject({
+        background: true, mask: true, output_format: true, formats: ['png', 'svg'],
+      })
+    }
+    const custom = getImageModelFieldsForProfile(profile('custom-nb3', 'gemini-nano-banana-3'))
+    expect(custom.background).toBe(true)
+    expect(custom.mask).toBeUndefined()
+    expect(custom.output_format).toBeUndefined()
+    expect(custom.formats).toBeUndefined()
+    for (const target of [profile('openai', 'gemini-nano-banana-3'), profile('google', 'gemini-3.1-flash-image')]) {
+      const fields = getImageModelFieldsForProfile(target)
+      expect(fields.background).toBeUndefined()
+      expect(fields.mask).toBeUndefined()
+      expect(fields.output_format).toBeUndefined()
+      expect(fields.formats).toBeUndefined()
+    }
+  })
+
   it('使用配置和接口的默认值', () => {
     expect(DEFAULT_IMAGES_MODEL).toBe('gpt-image-2.6-sunburst')
     expect(DEFAULT_SVG_MODEL).toBe('gpt-6.2-sol')
-    expect(DEFAULT_FAL_IMAGE_SIZE).toBe('1360x1024')
   })
 
   it.each([
@@ -54,9 +73,6 @@ describe('GPT Image', () => {
       family: null, effectiveImageModel: model, supportsGptImage25Plus: plus25, supportsGptImage26Plus: plus26,
       supportsExtendedQuality: plus25, supportsMarkup: false,
     })
-    expect(resolveModelSpec(profile('fal', model))).toMatchObject({
-      supportsExtendedQuality: plus25 && !plus26, supportsMarkup: plus26, supportsGptImage26Plus: plus26,
-    })
   })
 
   it.each([undefined, '', '  '])('Responses 图像模型留空时按默认模型判断能力（%s）', (imageGenerationModel) => {
@@ -76,54 +92,57 @@ const FLASH = ['minimal', 'high']
 const FLASH_21 = ['minimal', 'medium', 'high']
 const MODEL_GOOGLE = '当前模型不支持 Google Search'
 const MODEL_IMAGE = '当前模型不支持 Image Search'
-const FAL_IMAGE = '当前接口不支持 Image Search'
 const NO_LEVELS = '当前模型不支持调整思考等级'
 
 describe.each([
   {
     model: 'gemini-3-pro-image', limit: 14, ratios: RATIOS,
     google: { resolutions: STANDARD, search: [undefined, MODEL_IMAGE], levels: [] },
-    fal: { resolutions: STANDARD, search: [MODEL_GOOGLE, FAL_IMAGE], levels: [] }, compatible: STANDARD,
+    compatible: STANDARD,
   },
   {
     model: 'gemini-3.1-flash-image', limit: 14, ratios: WIDE_RATIOS,
     google: { resolutions: FULL, search: [undefined, undefined], levels: FLASH },
-    fal: { resolutions: FULL, search: [MODEL_GOOGLE, FAL_IMAGE], levels: [] }, compatible: STANDARD,
+    compatible: STANDARD,
   },
   {
     model: 'gemini-3.1-flash-lite-image', limit: 14, ratios: RATIOS,
     google: { resolutions: ['1K'], search: [MODEL_GOOGLE, MODEL_IMAGE], levels: FLASH },
-    fal: { resolutions: ['1K'], search: [MODEL_GOOGLE, FAL_IMAGE], levels: [] }, compatible: ['1K'],
+    compatible: ['1K'],
   },
   {
     model: 'nano-banana-pro', limit: 14, ratios: WIDE_RATIOS,
     google: { resolutions: STANDARD, search: [undefined, MODEL_IMAGE], levels: [] },
-    fal: { resolutions: STANDARD, search: [undefined, FAL_IMAGE], levels: [] }, compatible: STANDARD,
+    compatible: STANDARD,
   },
   {
     model: 'nano-banana-2', limit: 14, ratios: WIDE_RATIOS,
     google: { resolutions: FULL, search: [undefined, undefined], levels: FLASH },
-    fal: { resolutions: FULL, search: [undefined, undefined], levels: FLASH }, compatible: STANDARD,
+    compatible: STANDARD,
   },
   {
     model: 'nano-banana-2.1', limit: 14, ratios: WIDE_RATIOS,
     google: { resolutions: STANDARD, search: [undefined, undefined], levels: FLASH_21 },
-    fal: { resolutions: STANDARD, search: [undefined, FAL_IMAGE], levels: FLASH_21 }, compatible: STANDARD,
+    compatible: STANDARD,
   },
   {
     model: 'gemini-nano-banana-3', limit: 14, ratios: WIDE_RATIOS,
     google: { resolutions: NB3, search: [undefined, undefined], levels: FLASH_21 },
-    fal: { resolutions: NB3, search: [undefined, undefined], levels: FLASH_21 }, compatible: NB3,
+    compatible: NB3,
   },
-])('$model', ({ model, limit, ratios, google, fal, compatible }) => {
-  it.each(['google', 'fal', 'openai', 'example'])('解析 %s 的档位、比例、搜索和思考等级', (provider) => {
+])('$model', ({ model, limit, ratios, google, compatible }) => {
+  it.each([
+    'google',
+    'openai',
+    'example',
+  ])('解析 %s 的档位、比例、搜索和思考等级', (provider) => {
     const maps = provider === 'example' ? (param: string) => ['$params.image_search', '$params.thinking_level'].includes(param) : undefined
     const spec = resolveModelSpec(profile(provider, model), { maps })
     expect(spec.family).toBe('gemini')
     expect(spec.fields.sizeMode).toBe('aspect-ratio')
     expect(spec.supportsQuality).toBe(false)
     expect(spec.inputLimit).toBe(limit)
-    const native = provider === 'google' ? google : provider === 'fal' ? fal : undefined
+    const native = provider === 'google' ? google : undefined
     expect(spec.sizeOptions).toEqual({ ratios, resolutions: native?.resolutions ?? compatible, resolutionChoices: ALL_GEMINI_RESOLUTIONS })
     if (native) {
       expect(spec.searchSupport).toEqual({ googleSearch: native.search[0], imageSearch: native.search[1] })
@@ -157,20 +176,22 @@ describe.each([
   { model: 'xai/grok-imagine-image/v2.1/text-to-image', v2: true },
   { model: 'grok-imagine-image-3.0', v2: true },
 ])('$model', ({ model, v2 }) => {
-  it.each(['xai', 'openai', 'fal'])('解析 %s 的格式、质量和尺寸选项', (provider) => {
-    const fal = provider === 'fal'
+  it.each([
+    'xai',
+    'openai',
+  ])('解析 %s 的格式、质量和尺寸选项', (provider) => {
     const spec = resolveModelSpec(profile(provider, model))
     expect(spec).toMatchObject({
-      family: 'grok', supportsQuality: v2, inputLimit: fal && !v2 ? 3 : 5,
+      family: 'grok', supportsQuality: v2, inputLimit: 5,
       fields: { sizeMode: 'aspect-ratio', qualityOptions: ['auto', 'low', 'medium'] },
     })
-    expect(spec.fixedProviderOutputFormat).toBe(fal ? undefined : 'jpeg')
+    expect(spec.fixedProviderOutputFormat).toBe('jpeg')
     const base = ['auto', '1:1', '2:3', '3:2', '3:4', '4:3', '9:16', '16:9']
     const extra = ['9:19.5', '19.5:9', '9:20', '20:9', '1:2', '2:1']
     expect(spec.sizeOptions).toEqual({
-      ratios: fal ? [...base, ...extra, ...(v2 ? ['21:9', '5:2'] : [])] : [...base, '21:9', ...extra, '5:2'],
-      resolutions: fal && v2 ? ['1K', '1.5K', '2K'] : ['1K', '2K'],
-      resolutionChoices: fal ? ['1K', '1.5K', '2K'] : ['1K', '2K'],
+      ratios: [...base, '21:9', ...extra, '5:2'],
+      resolutions: ['1K', '2K'],
+      resolutionChoices: ['1K', '2K'],
     })
   })
 })
@@ -179,8 +200,6 @@ describe('Seedream 5.5', () => {
   it.each([
     ['bytedance', 'doubao-seedream-5-5'],
     ['openai', 'Doubao-Seedream-5.5-preview'],
-    ['fal', 'fal-ai/bytedance/seedream/v5.5/edit'],
-    ['fal', 'bytedance/seedream/v6.0/text-to-image'],
   ])('解析 %s 的模型字段和尺寸策略', (provider, model) => {
     const api = profile(provider, model)
     const spec = resolveModelSpec(api)
@@ -253,7 +272,12 @@ describe('尺寸策略', () => {
 
 describe('Nano Banana 3 与 Gemini 文本能力判断', () => {
   it('识别 Nano Banana 3 及其代理变体', () => {
-    for (const model of ['gemini-nano-banana-3', 'google/nano-banana-3', 'fal-ai/nano-banana-3', 'fal-ai/nano-banana-3/edit', 'nano-banana-3.0', 'nano-banana-3_preview']) {
+    for (const model of [
+      'gemini-nano-banana-3',
+      'google/nano-banana-3',
+      'nano-banana-3.0',
+      'nano-banana-3_preview',
+    ]) {
       expect(isNanoBanana3(model)).toBe(true)
     }
     for (const model of ['gemini-nano-banana-2.1', 'nano-banana-2', 'nano-banana-pro', 'nano-banana-30']) {
@@ -276,43 +300,6 @@ describe('Nano Banana 3 与 Gemini 文本能力判断', () => {
     expect(usesResponsesApi(profile('new-api', 'gemini-4-hydrogen', { apiMode: 'responses' }))).toBe(false)
     expect(usesResponsesApi(profile('new-api', 'gpt-6.2-sol', { apiMode: 'responses' }))).toBe(true)
   })
-  it('原生与 fal.ai Nano Banana 3 通过 ModelFields 声明遮罩、背景与 SVG 能力', () => {
-    expect(getImageModelFieldsForProfile(profile('google', 'gemini-nano-banana-3'))).toMatchObject({
-      background: true, mask: true, output_format: true, formats: ['png', 'svg'],
-    })
-    expect(getImageModelFieldsForProfile(profile('new-api', 'gemini-nano-banana-3'))).toMatchObject({
-      background: true, mask: true, output_format: true, formats: ['png', 'svg'],
-    })
-    expect(getImageModelFieldsForProfile(profile('fal', 'google/nano-banana-3'))).toMatchObject({
-      safety_tolerance: true, background: true, mask: true, output_format: true, formats: ['png', 'jpeg', 'webp', 'svg'],
-    })
-    for (const model of ['google/nano-banana-2.1', 'fal-ai/nano-banana-2', 'fal-ai/nano-banana-pro', 'fal-ai/nano-banana-3/edit']) {
-      expect(getImageModelFieldsForProfile(profile('fal', model)).safety_tolerance).toBe(true)
-    }
-    for (const target of [
-      profile('google', 'gemini-nano-banana-3'),
-      profile('new-api', 'gemini-nano-banana-3'),
-      profile('openai', 'gemini-nano-banana-3'),
-      profile('custom-nb3', 'gemini-nano-banana-3'),
-      profile('fal', 'openai/gpt-image-2.6/sunburst'),
-      profile('fal', 'bytedance/seedream/v5.5/text-to-image'),
-      profile('fal', 'xai/grok-imagine-image/v2.0'),
-    ]) {
-      expect(getImageModelFieldsForProfile(target).safety_tolerance).toBeUndefined()
-    }
-    const customNb3 = getImageModelFieldsForProfile(profile('custom-nb3', 'gemini-nano-banana-3'))
-    expect(customNb3.background).toBe(true)
-    expect(customNb3.mask).toBeUndefined()
-    expect(customNb3.output_format).toBeUndefined()
-    expect(customNb3.formats).toBeUndefined()
-    for (const target of [profile('openai', 'gemini-nano-banana-3'), profile('fal', 'google/nano-banana-2.1'), profile('google', 'gemini-3.1-flash-image')]) {
-      const fields = getImageModelFieldsForProfile(target)
-      expect(fields.background).toBeUndefined()
-      expect(fields.mask).toBeUndefined()
-      expect(fields.output_format).toBeUndefined()
-      expect(fields.formats).toBeUndefined()
-    }
-  })
 
   it('supportsNativeTransparentBackground 统一判断模型与自定义服务商的原生透明能力', () => {
     const withBackground = { id: 'custom-bg', name: 'BG', submit: { path: 'generate', body: { background: '$params.background' } } }
@@ -325,9 +312,6 @@ describe('Nano Banana 3 与 Gemini 文本能力判断', () => {
     expect(supportsNativeTransparentBackground(profile('google', 'gemini-nano-banana-3'))).toBe(true)
     expect(supportsNativeTransparentBackground(profile('google', 'gemini-3.1-flash-image'))).toBe(false)
     expect(supportsNativeTransparentBackground(profile('new-api', 'gemini-nano-banana-3'))).toBe(true)
-    expect(supportsNativeTransparentBackground(profile('fal', 'google/nano-banana-3'))).toBe(true)
-    expect(supportsNativeTransparentBackground(profile('fal', 'google/nano-banana-2.1'))).toBe(false)
-    expect(supportsNativeTransparentBackground(profile('fal', 'bytedance/seedream/v6.0/text-to-image'))).toBe(true)
     expect(supportsNativeTransparentBackground(profile('custom-bg', 'gemini-nano-banana-3'), withBackground)).toBe(true)
     expect(supportsNativeTransparentBackground(profile('custom-nobg', 'gemini-nano-banana-3'), withoutBackground)).toBe(false)
     expect(supportsNativeTransparentBackground(profile('custom-nobg', 'gpt-image-2.6-sunburst'), withoutBackground)).toBe(false)

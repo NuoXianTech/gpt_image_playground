@@ -14,7 +14,7 @@
 
 **支持 GPT Image、Gemini（Nano Banana）、Grok 和 Seedream 的图片生成与编辑工具**
 
-提供 Web UI，支持 OpenAI 兼容、Google、xAI、字节跳动、New API、sub2api 和 fal.ai 接口，也可通过自定义供应商配置接入非标准 API。<br>
+提供 Web UI，支持 OpenAI 兼容、Google、xAI、字节跳动、New API 和 sub2api 接口，也可通过自定义供应商配置接入非标准 API。<br>
 支持文本生图、参考图编辑、画板标注、遮罩编辑与 Agent 多轮对话，图片和历史记录保存在本地。
 
 <br>
@@ -155,7 +155,11 @@ npm run build
 npm start
 ```
 
-「管理后台 → 网站设置」可调整网站名称、注册开关和 SMTP 配置；公告在「管理后台 → 公告管理」维护。SMTP 密码加密保存，留空保留已保存的密码；实际发信、邮箱验证和找回密码将在后续阶段接入。
+「管理后台 → 网站设置」可调整网站名称、注册开关和 SMTP 配置；公告在「管理后台 → 公告管理」维护。SMTP 密码加密保存，留空保留已保存的密码。保存邮件配置后，可发送测试邮件，并开启「注册时验证邮箱」。465 端口使用隐式 TLS，587 端口使用 STARTTLS；SMTP 密码通常为邮件服务的授权码。
+
+登录弹窗支持通过邮箱验证码找回密码，已登录用户可在「设置 → 账号」验证邮箱。验证码有效期为 10 分钟，仅可使用一次，发送间隔为 60 秒；重置密码后需要重新登录。首个管理员仍通过首次登录创建，无需预先配置邮件。
+
+「管理后台 → 渠道管理」支持 OpenAI 兼容、New API、sub2api、Google、xAI 和字节跳动，复用 API 配置中的供应商选项、模型 ID 和获取模型列表功能。可为每个渠道的模型设置名称、积分价格和启用状态，同一模型在不同渠道可以有不同价格。「管理后台 → 模型管理」按模型 ID 合并展示，可设置统一积分或为各渠道单独定价，也可一键让所有渠道使用统一积分。新增渠道的同 ID 模型默认使用统一积分。API Key 加密保存，编辑时留空保留原密钥；删除渠道会同时删除其模型配置。管理操作写入操作日志。
 
 复制 `.env.example` 为 `.env.local` 可调整监听地址、端口、网站来源地址和数据库路径。公网部署时，将 `APP_ORIGIN` 设置为实际 HTTPS 域名，并由反向代理提供 HTTPS；`TRUST_PROXY` 仅填写实际代理的 IP 或网段（逗号分隔），用于识别访客地址和登录限流。数据库默认位于 `data/playground.sqlite`，配置密钥为同目录下的 `playground.sqlite.key`，升级或备份时一起保留。
 
@@ -382,16 +386,16 @@ VITE_DEFAULT_API_URL=https://你的域名?settings=%7B%22profiles%22%3A%5B...%5D
 | `description` | 否 | 配置说明，支持 Markdown，显示在“当前配置”下方的说明卡片中。 |
 | `showInModelList` | 否 | 在输入框模型列表中展示此配置及其模型，默认 `false`。当前配置的模型始终可见。 |
 | `name` | 是 | 配置名称。 |
-| `provider` | 是 | `"openai"`（OpenAI 兼容）、`"google"`（Google）、`"xai"`（xAI）、`"bytedance"`（字节跳动）、`"new-api"`（New API，New API 渠道优先使用）、`"sb2api-async"`（sub2api 异步，支持 OpenAI 与 Grok 分组）、`"fal"`（fal.ai），或 `customProviders` 中的供应商 ID。 |
-| `baseUrl` | 是 | API 基础地址，末尾 `/` 的规则见表下说明；fal.ai 可留空。 |
+| `provider` | 是 | `"openai"`（OpenAI 兼容）、`"google"`（Google）、`"xai"`（xAI）、`"bytedance"`（字节跳动）、`"new-api"`（New API，New API 渠道优先使用）、`"sb2api-async"`（sub2api 异步，支持 OpenAI 与 Grok 分组），或 `customProviders` 中的供应商 ID。 |
+| `baseUrl` | 是 | API 基础地址，末尾 `/` 的规则见表下说明。 |
 | `apiProxy` | 否 | 网页版是否使用部署端 API 代理，默认 `false`。桌面端和 CLI 忽略此开关。 |
 | `apiKey` | 否 | API Key。建议省略，由用户自行填写。 |
 | `apiMode` | 否 | `"images"` 或 `"responses"`，默认 `"images"`。 |
 | `model` | 是 | 模型 ID。多个模型以逗号分隔，默认使用第一个，用户可在首页切换。 |
 | `reasoningEffort` | 否 | 文本模型推理强度：`none`、`minimal`、`low`、`medium`、`high`、`xhigh`、`max`。省略时使用模型默认值。 |
 | `imageGenerationModel` | 否 | Responses API 的 `image_generation` 工具模型，可填任意该接口支持的图像模型，如 `gpt-image-2.6-sunburst`、`gpt-image-2.6-flare`；留空时不发送，使用 API 默认值。 |
-| `svgModel` | 否 | SVG 编写模型。OpenAI 兼容和 New API 的 Images API 留空使用 `gpt-6.2-sol`；Responses API 留空不指定，由接口使用外层 Responses 模型或默认编写模型；fal.ai 留空使用接口默认模型；原生支持 SVG 的模型无需填写。 |
-| `svgReasoningEffort` | 否 | SVG 编写模型的推理强度：`none`、`minimal`、`low`、`medium`、`high`、`xhigh`、`max`。省略时使用编写模型自身默认值，fal.ai 不适用。 |
+| `svgModel` | 否 | SVG 编写模型。OpenAI 兼容和 New API 的 Images API 留空使用 `gpt-6.2-sol`；Responses API 留空不指定，由接口使用外层 Responses 模型或默认编写模型；原生支持 SVG 的模型无需填写。 |
+| `svgReasoningEffort` | 否 | SVG 编写模型的推理强度：`none`、`minimal`、`low`、`medium`、`high`、`xhigh`、`max`。省略时使用编写模型自身默认值。 |
 | `streamImages` | 否 | 流式传输开关，适用于 OpenAI 兼容、New API 与 Google；Google 及 OpenAI 兼容／New API 的 Responses 模式默认开启，其余默认关闭。 |
 | `transparentBackgroundMethod` | 否 | 透明背景实现方式：`"api"`（API 原生）或 `"local"`（本地后处理），默认值见表下说明。 |
 | `responseFormatB64Json` | 否 | 是否要求返回 Base64 图片数据。省略时，仅网页版对 `x.ai`、`volces.com`、`bytepluses.com` 及其子域名默认开启；其他域名默认关闭。显式设置 `true` 或 `false` 后不随地址变化。 |
@@ -401,7 +405,7 @@ VITE_DEFAULT_API_URL=https://你的域名?settings=%7B%22profiles%22%3A%5B...%5D
 
 - **`id`**：之后的链接（查询参数 `profileId`、`settings` 链接）或预置 JSON 携带相同 ID 时，直接更新该配置而非新建。应用内普通分享链接会省略此字段。
 - **`baseUrl`**：未以 `/` 结尾时按 OpenAI 规则补齐 `/v1`（Google 补齐 `/v1beta`，字节跳动补齐 `/v3`）；以 `/` 结尾时直接基于该地址请求。New API 填站点地址（末尾 `/v1`、`/v1beta` 等后缀会自动去除）。
-- **`transparentBackgroundMethod` 默认值**：OpenAI 兼容、字节跳动和 fal.ai 为 `"api"`，xAI 为 `"local"`，Google 和 New API 按模型自动选择；自定义供应商的生成和编辑请求都映射了 `$params.background` 时为 `"api"`，否则为 `"local"`。
+- **`transparentBackgroundMethod` 默认值**：OpenAI 兼容和字节跳动为 `"api"`，xAI 为 `"local"`，Google 和 New API 按模型自动选择；自定义供应商的生成和编辑请求都映射了 `$params.background` 时为 `"api"`，否则为 `"local"`。
 
 ### 示例：仅 OpenAI 兼容
 
@@ -553,7 +557,7 @@ New API 渠道优先使用内置的 `"new-api"` 服务商，单个配置即可�
 | 参数 | 说明 | 示例 |
 |------|------|
 | `profileId` | 目标配置 ID；匹配到同 ID 配置时直接更新 | `?profileId=my-service` |
-| `provider` | 内置服务商 ID，可选 `openai`、`google`、`xai`、`bytedance`、`new-api`、`sb2api-async`、`fal`，省略时默认 `openai` | `?provider=new-api` |
+| `provider` | 内置服务商 ID，可选 `openai`、`google`、`xai`、`bytedance`、`new-api`、`sb2api-async`，省略时默认 `openai` | `?provider=new-api` |
 | `showInModelList` | 在输入框模型列表中展示此配置及其模型，默认关闭 | `?showInModelList=true` |
 | `profileName` | 配置名称，默认“URL 参数配置” | `?profileName=我的配置` |
 | `apiUrl` | API Base URL | `?apiUrl=https://api.example.com/v1` |
@@ -563,7 +567,7 @@ New API 渠道优先使用内置的 `"new-api"` 服务商，单个配置即可�
 | `reasoningEffort` | 文本模型推理强度 | `?reasoningEffort=high` |
 | `imageGenerationModel` | Responses API 的图像生成工具模型，留空使用 API 默认值 | `?imageGenerationModel=gpt-image-2.6-sunburst` |
 | `svgModel` | SVG 编写模型；留空行为见上方配置字段说明 | `?svgModel=gpt-6.2-sol` |
-| `svgReasoningEffort` | SVG 编写模型的独立推理强度，fal.ai 不适用 | `?svgReasoningEffort=high` |
+| `svgReasoningEffort` | SVG 编写模型的独立推理强度 | `?svgReasoningEffort=high` |
 | `streamImages` | 流式传输，`true` 开启、`false` 关闭 | `?streamImages=true` |
 | `streamPartialImages` | 中间步骤图像数（需配合 streamImages） | `?streamPartialImages=2` |
 | `transparentBackgroundMethod` | 透明背景实现方式：`api`（原生）或 `local`（本地后处理） | `?transparentBackgroundMethod=local` |

@@ -10,13 +10,13 @@ import { calculateImageSize, normalizeImageSize, parseImageDimensions, SEEDREAM_
 import { customProviderSupportsNativeTransparentBackground, getCustomRequestCapabilities, type CustomRequestCapabilities } from './customCapabilities'
 import { evaluateImageCapabilities, type CapabilityEvaluation, type ImageModelRule } from './capabilityRules'
 import {
-  DEFAULT_FAL_IMAGE_SIZE, getImageModelFamily, getImageModelFields, getSeedreamSize,
+  getImageModelFamily, getImageModelFields, getSeedreamSize,
   resolveModelSpec, resolveSizePolicy, supportsResponsesApi, usesResponsesApi, type ImageModelFamily,
 } from './modelCatalog'
 import { getImageProfileUnsupportedReason } from '../../lib/modelSupportHelpers'
 import {
   formatParameterOptionLabel, getImageSearchPreferences, GIF_FRAME_COUNT_RANGE, GIF_FRAME_DURATION_RANGE, IMAGE_BACKGROUNDS,
-  IMAGE_PARAMETER_VALUES, IMAGE_SAFETY_TOLERANCES, IMAGE_THINKING_LEVELS, isVectorOrAnimatedFormat, OUTPUT_COMPRESSION_RANGE,
+  IMAGE_PARAMETER_VALUES, IMAGE_THINKING_LEVELS, isVectorOrAnimatedFormat, OUTPUT_COMPRESSION_RANGE,
   OUTPUT_IMAGE_COUNT_RANGE, supportsOutputCompression,
 } from './parameterSchema'
 
@@ -64,7 +64,7 @@ export function canSplitImageRequest(profile: ApiProfile, format: TaskParams['ou
   // 自定义渠道以请求模板和异步协议为准。
   const split = output.request
     ? output.maxOutputImages === undefined && !output.request.submit.taskIdPath && (profile.codexCli || format === 'svg')
-    : profile.provider !== 'fal' && (
+    : (
       profile.provider === 'google' || profile.provider === 'bytedance'
       || (profile.provider === 'new-api' && (family === 'gemini' || family === 'seedream'))
       || (!family && (profile.apiMode === 'responses' || profile.codexCli || format === 'svg'
@@ -94,9 +94,8 @@ function getImageModelRules(profile: ApiProfile, request: CustomRequestCapabilit
     ...modelOptions, ratios, resolutions, hasCustomImageSize: Boolean(request?.imageSize),
     codexCliSize: profile.codexCli && (supportsResponsesApi(profile.provider) || Boolean(request)),
   })
-  const isFal = profile.provider === 'fal'
   const hasExplicitSvg = Boolean(fields.formats?.includes('svg'))
-  const codexCli = profile.codexCli && !isFal && !family
+  const codexCli = profile.codexCli && !family
   const isResponses = usesResponsesApi(profile)
   const providerFormat = spec.fixedProviderOutputFormat
   const fixedOutputFormat: TaskParams['output_format'] | undefined = providerFormat && !transparent ? providerFormat : codexCli || !fields.output_format ? 'png' : undefined
@@ -108,12 +107,10 @@ function getImageModelRules(profile: ApiProfile, request: CustomRequestCapabilit
     : spec.supportsGptImage26Plus || hasExplicitSvg ? undefined
     : isResponses ? '当前图像模型不支持此格式' : '当前模型不支持此格式'
   const gif = bitmapReason ?? (fields.gif ? undefined : '当前模型不支持 GIF 输出')
-  const svg = bitmapReason ?? (isFal && edit && !hasExplicitSvg ? 'fal.ai 的参考图编辑不支持 SVG' : undefined)
-  const falAutoSize = isFal && !family && !edit
+  const svg = bitmapReason
   const quality = request && !request.quality ? '当前接口未映射质量参数' : !fields.quality ? '当前模型不使用质量参数'
     : !spec.supportsQuality ? '当前模型不支持质量参数' : codexCli ? 'Codex CLI 不支持质量参数' : undefined
-  const moderation = !fields.moderation ? '当前模型不使用审核参数' : isFal ? 'fal.ai 不支持审核参数' : codexCli ? 'Codex CLI 不支持审核参数' : request && !request.maps('$params.moderation') ? '当前接口未映射审核参数' : undefined
-  const safetyTolerance = !fields.safety_tolerance ? '当前模型不使用安全容忍度参数' : request && !request.maps('$params.safety_tolerance') ? '当前接口未映射安全容忍度参数' : undefined
+  const moderation = !fields.moderation ? '当前模型不使用审核参数' : codexCli ? 'Codex CLI 不支持审核参数' : request && !request.maps('$params.moderation') ? '当前接口未映射审核参数' : undefined
   const complexity = !fields.complexity ? '当前模型不使用复杂度参数' : codexCli ? 'Codex CLI 不支持复杂度参数' : request && !request.maps('$params.complexity') ? '当前接口未映射复杂度参数' : spec.supportsGptImage26Plus ? undefined
     : isResponses ? '当前图像模型不支持复杂度参数' : '当前模型不支持复杂度参数'
   const model = request?.model
@@ -128,7 +125,7 @@ function getImageModelRules(profile: ApiProfile, request: CustomRequestCapabilit
   if (gif) limit('output_format', { excluded: ['gif'] }, gif)
   if (svg) limit('output_format', { excluded: ['svg'] }, svg)
 
-  if (profile.codexCli && profile.provider !== 'fal') limit('mask', { allowed: [false] }, 'Codex CLI 不支持遮罩编辑')
+  if (profile.codexCli) limit('mask', { allowed: [false] }, 'Codex CLI 不支持遮罩编辑')
   else if (!fields.mask) limit('mask', { allowed: [false] }, '当前模型不支持遮罩编辑')
   else {
     limit('mask', { allowed: [false] }, 'GIF 不支持遮罩编辑', { output_format: 'gif' })
@@ -146,18 +143,14 @@ function getImageModelRules(profile: ApiProfile, request: CustomRequestCapabilit
   if (request && request.inputLimit < MAX_INPUT_IMAGES) {
     limit('input_image_count', { max: request.inputLimit }, `当前接口最多支持 ${request.inputLimit} 张参考图`, { mode: 'edit' })
   }
-  if (falAutoSize) limit('size', { excluded: ['auto'] }, '当前模型的文生图模式不支持自动尺寸')
   if (quality) limit('quality', false, quality)
   if (complexity) limit('complexity', false, complexity)
   if (moderation) limit('moderation', false, moderation)
-  limit('safety_tolerance', safetyTolerance ? false : { allowed: IMAGE_SAFETY_TOLERANCES }, safetyTolerance ?? '当前模型不支持此安全容忍度')
   if (!quality) {
     if (fields.qualityOptions) limit('quality', { allowed: fields.qualityOptions }, '当前模型不支持此质量')
-    if (isFal) rules.push({ params: { quality: { excluded: ['auto'] } }, reason: 'fal.ai 不支持 auto 质量参数', allowSubmissionFallback: true })
     if (!spec.supportsExtendedQuality && !family) rules.push({
       params: { quality: { allowed: ['auto', 'low', 'medium', 'high'] } }, allowSubmissionFallback: true,
-      reason: isFal && spec.supportsGptImage26Plus ? 'fal.ai 的 GPT Image 2.6 最高只支持 high'
-        : isResponses ? '当前图像模型不支持此质量' : '当前模型不支持此质量',
+      reason: isResponses ? '当前图像模型不支持此质量' : '当前模型不支持此质量',
     })
   }
 
@@ -189,12 +182,6 @@ function getImageModelRules(profile: ApiProfile, request: CustomRequestCapabilit
     params: { background: { excluded: ['transparent'] }, transparent_output: { allowed: [false] } },
     reason: 'JPEG 不支持透明背景',
   })
-  // fal.ai Nano Banana 3 的原生透明背景只接受 output_format='png'；本地后处理仍支持 WebP。
-  if (isFal && fields.background && family === 'gemini') rules.push({
-    when: { output_format: 'webp' },
-    params: { background: { excluded: ['transparent'] } },
-    reason: '原生透明背景仅支持 PNG 输出',
-  })
   for (const [key, label, range] of [
     ['frame_count', '帧数', GIF_FRAME_COUNT_RANGE],
     ['frame_duration_ms', '每帧时长', GIF_FRAME_DURATION_RANGE],
@@ -204,18 +191,13 @@ function getImageModelRules(profile: ApiProfile, request: CustomRequestCapabilit
     limit(key, false, `仅 GIF 输出可设置${label}`, { output_format: IMAGE_PARAMETER_VALUES.output_format.filter((format) => format !== 'gif') })
   }
 
-  const compression = !fields.output_compression ? '当前模型不使用压缩率参数' : profile.provider === 'fal' ? 'fal.ai 不支持压缩率参数'
-    : profile.codexCli ? 'Codex CLI 不支持压缩率参数' : request && !request.maps('$params.output_compression') ? '当前接口未映射压缩率参数' : undefined
+  const compression = !fields.output_compression ? '当前模型不使用压缩率参数' : profile.codexCli ? 'Codex CLI 不支持压缩率参数' : request && !request.maps('$params.output_compression') ? '当前接口未映射压缩率参数' : undefined
   if (compression) limit('output_compression', false, compression)
   else {
     limit('output_compression', false, '仅 JPEG 和 WebP 支持压缩率', { output_format: IMAGE_PARAMETER_VALUES.output_format.filter((format) => !supportsOutputCompression(format)) })
     limit('output_compression', OUTPUT_COMPRESSION_RANGE, `压缩率须为 ${OUTPUT_COMPRESSION_RANGE.min}–${OUTPUT_COMPRESSION_RANGE.max} 的整数`, { output_format: IMAGE_PARAMETER_VALUES.output_format.filter(supportsOutputCompression) })
   }
 
-  if (profile.provider === 'fal') {
-    limit('n', { max: 4 }, '当前接口最多生成 4 张图片')
-    limit('n', { max: 1 }, 'SVG 最多生成 1 张图片', { output_format: 'svg' })
-  }
   const max = spec.inputLimit
   // 服务商可为特定条件声明高于模型默认值的上限，编辑模板的容量仍单独生效。
   const inputRules = model?.capabilityRules?.filter(({ params }) => {
@@ -236,7 +218,7 @@ function getImageModelRules(profile: ApiProfile, request: CustomRequestCapabilit
     }
   }
   return {
-    spec, modelOptions, sizePolicy, ratios, resolutions, canSetPixels, falAutoSize,
+    spec, modelOptions, sizePolicy, ratios, resolutions, canSetPixels,
     formats, fixedOutputFormat, outputFormat, rules: rules.concat(model?.capabilityRules ?? []),
     modelCapability,
   }
@@ -315,7 +297,7 @@ function getModeOptions(profile: ApiProfile, provider: CustomProviderDefinition 
       const size = sizeDisabled || sizeMode === 'aspect-ratio' || !model.canSetPixels ? 'auto'
         : sizeMode === 'seedream' ? getSeedreamSize({ ...input, aspect_ratio: ratio, resolution: tier })
         : codexCliSize ? sizePolicy.normalizePixels(pixels)
-        : model.falAutoSize && pixels === 'auto' ? DEFAULT_FAL_IMAGE_SIZE : pixels
+        : pixels
       const concrete = Boolean(parseImageDimensions(size))
       const pixelsOnly = request && !mapped('size') && request.maps('$size.pixels')
       const invalidSize = sizeMode === 'pixels' && size !== 'auto' && !concrete && (!request || pixelsOnly || codexCliSize || SIZE_PATTERN.test(size))
@@ -335,7 +317,6 @@ function getModeOptions(profile: ApiProfile, provider: CustomProviderDefinition 
         ...dimensions.fields,
         quality: model.modelCapability.disabledReason('quality') ? undefined : values.quality,
         moderation: model.modelCapability.disabledReason('moderation') ? undefined : values.moderation,
-        safety_tolerance: fields.safety_tolerance && mapped('safety_tolerance') ? values.safety_tolerance : undefined,
         complexity: model.modelCapability.disabledReason('complexity') || values.complexity === 'auto' ? undefined : values.complexity,
         output_compression: compressed && mapped('output_compression') ? input.output_compression ?? undefined : undefined,
         frame_count: gif && mapped('frame_count') ? input.frame_count : undefined,
@@ -391,12 +372,6 @@ function getModeOptions(profile: ApiProfile, provider: CustomProviderDefinition 
       const levels = thinkingReason ? [] : IMAGE_THINKING_LEVELS.filter((level) => level !== 'auto' && !valueReason('thinking_level', level))
       const thinking = { levels, reason: thinkingReason }
       const thinkingLevel = levels.find((level) => level === input.thinking_level) ?? (valueReason('thinking_level', 'auto') ? levels[0] : undefined)
-      const safetyToleranceReason = capability.disabledReason('safety_tolerance')
-      const safetyToleranceOptions = safetyToleranceReason ? [] : IMAGE_SAFETY_TOLERANCES.filter((value) => !valueReason('safety_tolerance', value))
-      const safetyTolerance = safetyToleranceReason ? undefined
-        : safetyToleranceOptions.find((value) => value === input.safety_tolerance)
-          ?? safetyToleranceOptions.find((value) => value === '4')
-          ?? safetyToleranceOptions[0]
       const count = context.agent ? 1 : Math.min(OUTPUT_IMAGE_COUNT_RANGE.max, capability.maxOutputImages ?? OUTPUT_IMAGE_COUNT_RANGE.max, Math.max(OUTPUT_IMAGE_COUNT_RANGE.min, Math.trunc(input.n) || DEFAULT_PARAMS.n))
       const selectedTransparent = selectedBackground ? selectedBackground === 'transparent' : transparent
       function searchValue(key: 'google_search' | 'image_search') {
@@ -410,13 +385,13 @@ function getModeOptions(profile: ApiProfile, provider: CustomProviderDefinition 
       const dimensions = resolveDimensions(disabledReason)
       const next: Record<string, unknown> = requestFacts({
         ...searchValues, n: count, quality: choices.quality.value, moderation: choices.moderation.value,
-        safety_tolerance: safetyTolerance, complexity: choices.complexity.value, background: requestBackground,
+        complexity: choices.complexity.value, background: requestBackground,
         transparent_output: selectedTransparent && !transparentReason, thinking_level: thinkingLevel,
       }, dimensions, disabledReason)
       return {
         dimensions, capability, choices, searchValues, disabledReason, valueReason, count, canSplit,
         background: selectedBackground, backgroundOptions, requestBackground, transparent: selectedTransparent,
-        transparentReason, thinking, thinkingLevel, safetyTolerance, safetyToleranceReason, safetyToleranceOptions, next,
+        transparentReason, thinking, thinkingLevel, next,
       }
     }
     let facts = draft
@@ -439,7 +414,6 @@ function getModeOptions(profile: ApiProfile, provider: CustomProviderDefinition 
       background: final.background, backgroundOptions: final.backgroundOptions, requestBackground: final.requestBackground,
       transparent: final.transparent, transparentReason: final.transparentReason,
       thinking: final.thinking, thinkingLevel: final.thinkingLevel,
-      safetyTolerance: final.safetyTolerance, safetyToleranceReason: final.safetyToleranceReason, safetyToleranceOptions: final.safetyToleranceOptions,
     }
   }
   const ratio = sizeMode === 'seedream' && params.aspect_ratio === 'custom' ? 'custom'
@@ -474,7 +448,7 @@ function getModeOptions(profile: ApiProfile, provider: CustomProviderDefinition 
     const tier = aspect === 'custom' ? undefined : next.resolution ?? selected.dimensions.resolution
     const candidate = next.size === selected.size && aspect === selected.dimensions.aspect_ratio && tier === selected.dimensions.resolution
       ? selected : evaluate(aspect, tier, next.size)
-    const error = (next.size === 'auto' && model.falAutoSize ? candidate.valueReason('size', 'auto') : undefined) ?? candidate.invalidSize ?? candidate.dimensionError ?? candidate.disabledReason('size')
+    const error = candidate.invalidSize ?? candidate.dimensionError ?? candidate.disabledReason('size')
       ?? (next.aspect_ratio && next.aspect_ratio !== 'custom' && (!selecting || next.aspect_ratio !== 'auto') ? candidate.disabledReason('aspect_ratio') : undefined)
       ?? (selecting === 'tier' || next.resolution && selecting !== 'ratio' ? candidate.disabledReason('resolution') : undefined)
       ?? candidate.capability.valueReason('size', candidate.promptSize ?? candidate.requestData.size)
@@ -537,7 +511,7 @@ export function getImageOutputOptions(settings: AppSettings, profile: ApiProfile
   const disabledReason = current.disabledReason
   const {
     choices, valueReason, background: selectedBackground, backgroundOptions, requestBackground, transparentReason,
-    thinking, thinkingLevel, safetyTolerance, safetyToleranceReason, safetyToleranceOptions,
+    thinking, thinkingLevel,
   } = current
   const compressionReason = disabledReason('output_compression')
   const limit = Math.min(OUTPUT_IMAGE_COUNT_RANGE.max, maxOutputImages ?? OUTPUT_IMAGE_COUNT_RANGE.max)
@@ -551,7 +525,6 @@ export function getImageOutputOptions(settings: AppSettings, profile: ApiProfile
   const parameterError = current.invalidSize ?? (current.promptSize ? current.valueReason('size', current.promptSize) : undefined) ?? detailError ?? current.dimensionError ?? current.requestedDimensionError
     ?? (current.requestedBackground && !context.agent && !disabledReason('background') && !backgroundOptions.length ? '当前接口没有可用的背景选项' : undefined)
     ?? (!thinking.reason && !thinking.levels.length && valueReason('thinking_level', 'auto') ? '当前接口没有可用的思考等级' : undefined)
-    ?? (!safetyToleranceReason && !safetyToleranceOptions.length ? '当前接口没有可用的安全容忍度选项' : undefined)
   return {
     provider, family, fields: current.modelFields, request, canSplit: current.canSplit, concurrent: current.count > 1 && current.canSplit,
     sizeMode: current.sizePolicy.mode, sizePolicy: current.sizePolicy, codexCliSize: current.sizePolicy.codexCliSize, modelOptions: current.modelOptions,
@@ -559,13 +532,12 @@ export function getImageOutputOptions(settings: AppSettings, profile: ApiProfile
     sizeError: (next: Partial<TaskParams>) => current.resolveSizeSelection(next).error, formatLockReason: current.formatLockReason,
     ...editSupport, choices, parameterError, urlError, format, formatError, formatOptions, referencesUnsupported,
     background: selectedBackground, backgroundOptions, requestBackground, transparent: current.transparent,
-    transparentReason, compressionReason, count: current.count, limit,
+    transparentReason, compressionReason, watermarkReason, count: current.count, limit,
     valueReason, disabledReason, range, requestData: current.requestData,
     capabilityError: current.capability.validate(), searchValues: current.searchValues, search, thinking, thinkingLevel,
-    safetyTolerance, safetyToleranceReason, watermarkReason,
     paramSupport: {
       thinking: thinking.levels.length > 0, complexity: !disabledReason('complexity'),
-      disabled: (['size', 'quality', 'moderation', 'safety_tolerance', 'background', 'watermark', 'output_compression', 'frame_count', 'frame_duration_ms'] as const)
+      disabled: (['size', 'quality', 'moderation', 'background', 'watermark', 'output_compression', 'frame_count', 'frame_duration_ms'] as const)
         .filter((key) => disabledReason(key) || key === 'size' && current.sizePolicy.mode === 'aspect-ratio'),
     },
   }
@@ -605,7 +577,6 @@ export function resolveImageSpec(settings: AppSettings, profile: ApiProfile, par
     quality: output.choices.quality.value ?? 'auto',
     complexity: output.choices.complexity.value ?? 'auto',
     moderation: output.choices.moderation.value ?? 'auto',
-    safety_tolerance: output.safetyTolerance,
     size: output.size,
     ...output.searchValues,
     thinking_level: output.thinkingLevel,
@@ -696,11 +667,6 @@ function buildControls(profile: ApiProfile, output: ReturnType<typeof getImageOu
       disabledReason: output.compressionReason,
     },
     moderation: { type: 'enum', visible: Boolean(fields.moderation), options: output.choices.moderation.options, disabledReason: output.disabledReason('moderation') },
-    safety_tolerance: {
-      type: 'enum', visible: Boolean(fields.safety_tolerance), disabledReason: output.safetyToleranceReason,
-      hint: fields.safety_tolerance ? '1 最严格，6 最宽松，默认为 4' : undefined,
-      options: IMAGE_SAFETY_TOLERANCES.map((value) => ({ label: value, value, disabledReason: output.valueReason('safety_tolerance', value) })),
-    },
     transparent_output: { type: 'boolean', visible: !fields.background && !context.agent, disabledReason: transparentReason, hint: !fields.background ? '使用本地后处理生成透明背景' : undefined },
     background: {
       type: 'enum', visible: Boolean(fields.background) && !context.agent, hint: localBackgroundHint,

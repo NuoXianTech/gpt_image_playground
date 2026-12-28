@@ -47,7 +47,7 @@ export interface ProviderAdapter {
   ) => Promise<CallApiResult>
   pollAsyncJob?: (
     profile: ApiProfile,
-    job: { jobId: string; endpoint?: string },
+    job: { jobId: string },
     params: TaskParams,
     signal?: AbortSignal,
   ) => Promise<CallApiResult>

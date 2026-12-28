@@ -189,7 +189,7 @@ function buildPresetConfigOnlySettingsFromUrlParams(settings: AppSettings, searc
       if (matched.transparentBackgroundMethod === 'api' || matched.transparentBackgroundMethod === 'local') {
         patch.transparentBackgroundMethod = matched.transparentBackgroundMethod
       }
-      if (targetProfile.provider !== 'fal' && typeof matched.codexCli === 'boolean') patch.codexCli = matched.codexCli
+      if (typeof matched.codexCli === 'boolean') patch.codexCli = matched.codexCli
       if (supportsResponses) {
         if (matched.apiMode === 'images' || matched.apiMode === 'responses') patch.apiMode = matched.apiMode
       }
@@ -284,7 +284,7 @@ function buildRegularSettingsFromUrlParams(current: AppSettings, searchParams: U
     delete optional.name
     delete optional.model
     if (Object.keys(optional).length || 'responseFormatB64Json' in patch || 'svgReasoningEffort' in patch
-      || (legacyTarget.provider !== 'fal' && patch.codexCli !== undefined)) {
+      || (patch.codexCli !== undefined)) {
       return updateProfile(legacyTarget.id, optional)
     }
   }

@@ -422,15 +422,7 @@ describe('Agent response recovery derivation', () => {
   })
 
   it('waits for pending recoverable tasks and accepts an already paired completed state', () => {
-    const pending = task('pending', {
-      agentRoundId: 'round-a',
-      agentToolCallId: 'single-call',
-      status: 'running',
-      outputImages: [],
-      finishedAt: null,
-      elapsed: null,
-      falRecoverable: true,
-    })
+    const pending = task('pending', { agentRoundId: 'round-a', agentToolCallId: 'single-call', status: 'running', outputImages: [], finishedAt: null, elapsed: null })
     const pendingRound = round({
       outputTaskIds: [pending.id],
       responseOutput: [{ type: 'function_call', name: 'generate_image', call_id: 'single-call' }],
@@ -481,17 +473,7 @@ describe('Agent response recovery derivation', () => {
 
   it('waits when a completed recovery item is paired but another call is recoverable', () => {
     const completed = task('completed', { agentRoundId: 'round-a', agentToolCallId: 'completed-call' })
-    const pending = task('pending', {
-      agentRoundId: 'round-a',
-      agentToolCallId: 'pending-call',
-      status: 'error',
-      apiProvider: 'custom-example',
-      customTaskId: 'example-id',
-      outputImages: [],
-      finishedAt: null,
-      elapsed: null,
-      customRecoverable: true,
-    })
+    const pending = task('pending', { agentRoundId: 'round-a', agentToolCallId: 'pending-call', status: 'error', apiProvider: 'custom-example', outputImages: [], finishedAt: null, elapsed: null, asyncJob: { kind: 'custom', jobId: 'example-id', recoverable: true } })
     const value = round({
       outputTaskIds: [completed.id, pending.id],
       responseOutput: [

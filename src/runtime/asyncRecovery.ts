@@ -2,7 +2,6 @@ import type { ApiProfile, TaskRecord } from '../types'
 import { findProviderAdapter, pollProviderAsyncJob } from '../providers/registry'
 import { getHybridAgentImage } from '../lib/agentApi'
 import type { CallApiOptions, CallApiResult } from '../providers/imagePipeline'
-import { getFalErrorMessage } from '../providers/fal'
 import { resolveCustomProviderModel } from '../domain/image'
 import { createTaskDonePatch, createTaskErrorPatch, getRecoverableTaskJob, getTaskAsyncJob } from '../lib/taskState'
 import { useStore, isAgentTask } from '../store/state'
@@ -23,14 +22,9 @@ export function setAgentRecoveryContinuationHandler(handler: (taskId: string) =>
   continueAgentRound = handler
 }
 
-export function getTaskQueueCallbacks(taskId: string, controller: AbortController): Pick<CallApiOptions, 'onFalRequestEnqueued' | 'onCustomTaskEnqueued'> {
+export function getTaskQueueCallbacks(taskId: string, controller: AbortController): Pick<CallApiOptions, 'onCustomTaskEnqueued'> {
   const isCurrent = () => !controller.signal.aborted && taskRequestControllers.get(taskId) === controller
   return {
-    onFalRequestEnqueued(request) {
-      if (isCurrent()) updateTaskInStore(taskId, {
-        asyncJob: { kind: 'fal', jobId: request.requestId, endpoint: request.endpoint, recoverable: false },
-      })
-    },
     onCustomTaskEnqueued(request) {
       if (isCurrent()) updateTaskInStore(taskId, {
         asyncJob: { kind: 'custom', jobId: request.taskId, recoverable: false },
@@ -74,12 +68,11 @@ export function pauseTaskForRecovery(task: TaskRecord, err: unknown) {
   if (task.status !== 'running' || !isNetworkRecoverableError(err)) return false
   const job = getRecoverableTaskJob(task)
   if (!job || !isCurrentRecovery(task)) return false
-  const source = job.kind === 'fal' ? ' fal.ai ' : '自定义异步任务'
   useStore.getState().setTaskStreamPreview(task.id)
   updateTaskInStore(task.id, {
     asyncJob: { ...job, recoverable: true },
     status: 'error',
-    error: `与${source}的连接已断开，之后会继续查询任务结果。`,
+    error: '与自定义异步任务的连接已断开，之后会继续查询任务结果。',
     finishedAt: null,
     elapsed: null,
   })
@@ -120,7 +113,7 @@ async function completeRecoveredTask(task: TaskRecord, profile: ApiProfile, resu
   state.setTaskStreamPreview(task.id)
   void deleteUnreferencedImageIds(partialImageIds)
   if (!isTaskHiddenByPrivacyMode(task)) {
-    const source = job.kind === 'fal' ? t('asyncRecovery.falAiTask') : t('asyncRecovery.customAsynchronousTask')
+    const source = t('asyncRecovery.customAsynchronousTask')
     const count = fields.outputImages.length
     const message = fields.remoteOutputs?.length
       ? t('asyncRecovery.imagesGeneratedCouldNotBeDownloaded', { remoteOutputsCount: fields.remoteOutputs.length })
@@ -138,7 +131,7 @@ async function recoverAsyncTask(taskId: string) {
   if (!task || !job || taskRequestControllers.has(taskId)) return
   const original = getTaskApiProfile(settings, task)
   const profile = original && original.provider === task.apiProvider
-    ? { ...original, model: job.kind === 'fal' ? original.model : task.apiModel || original.model } : null
+    ? { ...original, model: task.apiModel || original.model } : null
   const adapter = profile && findProviderAdapter(settings, profile.provider)
   if (!profile || !adapter?.pollAsyncJob || (adapter.customProvider && !resolveCustomProviderModel(adapter.customProvider, profile.model).poll)) {
     scheduleTaskRecovery(taskId)
@@ -155,11 +148,7 @@ async function recoverAsyncTask(taskId: string) {
   } catch (err) {
     if (!isCurrentRecovery(task, controller.signal)) return
     // 自定义适配器在轮询内部重试网络错误，返回的失败状态是最终结果。
-    if (job.kind === 'fal' && isNetworkRecoverableError(err)) {
-      scheduleTaskRecovery(taskId)
-      return
-    }
-    const error = (job.kind === 'fal' ? getFalErrorMessage(err) : null) ?? (err instanceof Error ? err.message : String(err))
+    const error = err instanceof Error ? err.message : String(err)
     updateTaskInStore(taskId, {
       ...createTaskErrorPatch(task, error, Date.now()),
       ...getRawErrorPayload(err),

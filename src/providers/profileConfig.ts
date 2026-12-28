@@ -13,9 +13,9 @@ import { isRecord } from '../lib/isRecord'
 import { isPresetConfigOnlyEnabled, isPresetProfile } from '../lib/presetRegistry'
 import { readRuntimeEnv } from '../lib/runtimeEnv'
 import { getCustomProviderIds, remapStoredProviderIds, normalizeCustomProviderDefinitions, SUB2API_PROVIDER } from './customProviderSchema'
-import { BUILT_IN_PROVIDER_IDS, DEFAULT_FAL_BASE_URL, getNativeImageProvider, getProfileOptions, NATIVE_IMAGE_PROVIDERS } from './providerOptions'
+import { BUILT_IN_PROVIDER_IDS, getNativeImageProvider, getProfileOptions, NATIVE_IMAGE_PROVIDERS } from './providerOptions'
 
-export { BUILT_IN_PROVIDER_IDS, DEFAULT_FAL_BASE_URL, NATIVE_IMAGE_PROVIDERS } from './providerOptions'
+export { BUILT_IN_PROVIDER_IDS, NATIVE_IMAGE_PROVIDERS } from './providerOptions'
 
 type ApiProfileProviderDraft = NonNullable<ApiProfile['providerDrafts']>[ApiProvider]
 
@@ -29,14 +29,6 @@ const OPENAI_DEFAULTS = !DEFAULT_API_URL_PATCH?.provider || DEFAULT_API_URL_PATC
 export const DEFAULT_BASE_URL = OPENAI_DEFAULTS?.baseUrl ?? (DEFAULT_API_URL_PATCH ? OPENAI_DEFAULT_BASE_URL : '')
 export { DEFAULT_IMAGES_MODEL } from '../domain/image/modelCatalog'
 export const DEFAULT_RESPONSES_MODEL = 'gpt-6.2-sol'
-export const DEFAULT_FAL_MODEL = 'openai/gpt-image-2'
-export const DEFAULT_FAL_MODEL_LIST = [
-  'openai/gpt-image-2.6/sunburst',
-  'openai/gpt-image-2.6/flare',
-  'google/nano-banana-3',
-  'xai/grok-imagine-image/v2.0/text-to-image',
-  'bytedance/seedream/v5.5/text-to-image',
-].join(', ')
 export const DEFAULT_OPENAI_PROFILE_ID = 'default-openai'
 export const DEFAULT_API_TIMEOUT = 600
 
@@ -112,26 +104,6 @@ export function createDefaultDeploymentProfile(): ApiProfile {
   })
 }
 
-export function createDefaultFalProfile(overrides: Partial<ApiProfile> = {}): ApiProfile {
-  return {
-    id: `fal-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
-    name: '新配置',
-    provider: 'fal',
-    baseUrl: DEFAULT_FAL_BASE_URL,
-    apiKey: '',
-    model: DEFAULT_FAL_MODEL_LIST,
-    imageGenerationModel: DEFAULT_IMAGES_MODEL,
-    timeout: DEFAULT_API_TIMEOUT,
-    apiMode: 'images',
-    codexCli: false,
-    apiProxy: false,
-    streamImages: false,
-    streamPartialImages: DEFAULT_STREAM_PARTIAL_IMAGES,
-    transparentBackgroundMethod: 'api',
-    ...overrides,
-  }
-}
-
 export function switchApiProfileProvider(profile: ApiProfile, provider: ApiProvider, customProvider?: CustomProviderDefinition): ApiProfile {
   const providerDrafts = {
     ...profile.providerDrafts,
@@ -172,33 +144,13 @@ export function switchApiProfileProvider(profile: ApiProfile, provider: ApiProvi
     }
   }
 
-  if (provider === 'fal') {
-    return {
-      ...profile,
-      provider,
-      baseUrl: savedDraft?.baseUrl ?? DEFAULT_FAL_BASE_URL,
-      model: savedDraft?.model ?? DEFAULT_FAL_MODEL_LIST,
-      imageGenerationModel: savedDraft?.imageGenerationModel ?? profile.imageGenerationModel,
-      apiMode: 'images',
-      reasoningEffort: savedDraft?.reasoningEffort,
-      codexCli: false,
-      apiProxy: false,
-      responseFormatB64Json: savedDraft?.responseFormatB64Json,
-      streamImages: false,
-      streamPartialImages: savedDraft?.streamPartialImages ?? DEFAULT_STREAM_PARTIAL_IMAGES,
-      transparentBackgroundMethod: savedDraft?.transparentBackgroundMethod ?? 'api',
-      providerDrafts,
-    }
-  }
-
   if (customProvider) {
-    const shouldUseOpenAIDefaults = profile.provider === 'fal'
     const supportsNativeTransparentBackground = customProviderSupportsNativeTransparentBackground(customProvider)
     return {
       ...profile,
       provider: customProvider.id,
-      baseUrl: savedDraft?.baseUrl ?? (shouldUseOpenAIDefaults ? DEFAULT_BASE_URL : profile.baseUrl || DEFAULT_BASE_URL),
-      model: savedDraft?.model ?? (shouldUseOpenAIDefaults ? DEFAULT_IMAGES_MODEL : profile.model || DEFAULT_IMAGES_MODEL),
+      baseUrl: savedDraft?.baseUrl ?? (profile.baseUrl || DEFAULT_BASE_URL),
+      model: savedDraft?.model ?? (profile.model || DEFAULT_IMAGES_MODEL),
       imageGenerationModel: savedDraft?.imageGenerationModel ?? profile.imageGenerationModel,
       apiMode: 'images',
       reasoningEffort: savedDraft?.reasoningEffort,
@@ -250,12 +202,10 @@ function normalizeProviderDraft(
     || (customProviderIds.has(provider) && !nativeTransparentProviderIds.has(provider))
   const transparentBackgroundMethod = nativeTransparentBackgroundUnavailable ? 'local' : 'api'
   const apiMode = input.apiMode === 'responses' ? 'responses' : input.apiMode === 'images' ? 'images' : undefined
-  const fallback = provider === 'fal'
-    ? createDefaultFalProfile()
-    : createDefaultOpenAIProfile({
-      transparentBackgroundMethod,
-      streamImages: getDefaultStreamImages(provider, apiMode ?? 'images'),
-    })
+  const fallback = createDefaultOpenAIProfile({
+    transparentBackgroundMethod,
+    streamImages: getDefaultStreamImages(provider, apiMode ?? 'images'),
+  })
   const baseUrl = typeof input.baseUrl === 'string' ? input.baseUrl : undefined
   const model = (typeof input.model === 'string' && normalizeModelList(input.model)) || undefined
   const imageGenerationModel = typeof input.imageGenerationModel === 'string' ? input.imageGenerationModel.trim() : ''
@@ -263,9 +213,7 @@ function normalizeProviderDraft(
   if (!knownProvider) return undefined
 
   return {
-    baseUrl: provider === 'fal'
-      ? baseUrl?.trim().replace(/\/+$/, '') || DEFAULT_FAL_BASE_URL
-      : baseUrl,
+    baseUrl,
     model,
     imageGenerationModel,
     apiMode,
@@ -320,9 +268,7 @@ export function normalizeApiProfile(
     : customProviderIds.has(provider)
     ? { transparentBackgroundMethod: 'local' as const, ...fallback }
     : fallback
-  const defaults = provider === 'fal'
-    ? createDefaultFalProfile(providerFallback)
-    : createDefaultOpenAIProfile({ ...providerFallback, apiMode })
+  const defaults = createDefaultOpenAIProfile({ ...providerFallback, apiMode })
   const rawBaseUrl = typeof record.baseUrl === 'string' ? record.baseUrl : defaults.baseUrl
   const streamImages = options.streaming
     ? typeof record.streamImages === 'boolean' ? record.streamImages : defaults.streamImages
@@ -336,7 +282,7 @@ export function normalizeApiProfile(
     name: typeof record.name === 'string' && record.name.trim() ? record.name : defaults.name,
     description: typeof record.description === 'string' && record.description.trim() ? record.description : undefined,
     provider,
-    baseUrl: provider === 'fal' ? rawBaseUrl.trim().replace(/\/+$/, '') : rawBaseUrl,
+    baseUrl: rawBaseUrl,
     apiKey: typeof record.apiKey === 'string' ? record.apiKey : '',
     model: (typeof record.model === 'string' && normalizeModelList(record.model)) || defaults.model,
     selectedModel: typeof record.selectedModel === 'string' && record.selectedModel.trim() ? record.selectedModel.trim() : undefined,
@@ -412,7 +358,6 @@ export function getCustomProviderDefinition(settings: Pick<AppSettings, 'customP
 
 export function getApiProviderLabel(settings: Pick<AppSettings, 'customProviders'>, provider: ApiProvider): string {
   if (provider === 'google' || provider === 'xai' || provider === 'bytedance') return NATIVE_IMAGE_PROVIDERS[provider].name
-  if (provider === 'fal') return 'fal.ai'
   if (provider === 'new-api') return 'New API'
   if (provider === 'openai') return 'OpenAI'
   if (provider === 'sb2api-async') return SUB2API_PROVIDER.name
@@ -511,7 +456,7 @@ export function validateApiProfile(
   options?: { checkImageGenerationModel?: boolean },
 ): string | null {
   if (!profile.name.trim()) return '缺少名称'
-  if (profile.provider !== 'fal' && !profile.baseUrl.trim() && !shouldUseApiProxy(profile.apiProxy)) return '缺少 API URL'
+  if (!profile.baseUrl.trim() && !shouldUseApiProxy(profile.apiProxy)) return '缺少 API URL'
   if (!profile.apiKey.trim()) return '缺少 API Key'
   if (!profile.model.trim()) return '缺少模型 ID'
   const resolved = resolveApiProfileModel(profile, undefined, customProvider)
@@ -534,7 +479,7 @@ export function getApiProfileNameKey(profile: Pick<ApiProfile, 'id' | 'name'>) {
   const hasDefaultId = profile.id === DEFAULT_OPENAI_PROFILE_ID
   if (hasDefaultId && DEFAULT_API_URL_PATCH?.name) return
   if (hasDefaultId && profile.name === '默认') return 'common.default' as const
-  if (profile.name === '新配置' && (hasDefaultId || /^(?:openai|fal|profile)-[a-z0-9]+-[a-z0-9]{0,5}$/.test(profile.id))) {
+  if (profile.name === '新配置' && (hasDefaultId || /^(?:openai|profile)-[a-z0-9]+-[a-z0-9]{0,5}$/.test(profile.id))) {
     return 'common.newConfiguration' as const
   }
 }

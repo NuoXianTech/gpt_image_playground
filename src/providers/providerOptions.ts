@@ -1,8 +1,6 @@
 import type { BuiltInApiProvider } from '../types'
 import type { ProviderFeatures } from './types'
 
-export const DEFAULT_FAL_BASE_URL = 'https://fal.run'
-
 export const NATIVE_IMAGE_PROVIDERS = {
   google: { name: 'Google', baseUrl: 'https://generativelanguage.googleapis.com/v1beta', apiVersion: 'v1beta', nativeTransparent: true, model: 'gemini-nano-banana-3' },
   bytedance: { name: '字节跳动', baseUrl: 'https://ark.cn-beijing.volces.com/api/v3/', apiVersion: 'v3', nativeTransparent: true, model: 'doubao-seedream-5-5-261028' },
@@ -38,7 +36,6 @@ export const BUILT_IN_PROFILE_OPTIONS: Record<BuiltInApiProvider, ProfileOptions
   bytedance: { ...IMAGE_OPTIONS, responseFormatB64Json: true },
   'new-api': OPENAI_OPTIONS,
   'sb2api-async': CUSTOM_PROFILE_OPTIONS,
-  fal: { ...IMAGE_OPTIONS, supportsSvgModel: true, optionalBaseUrl: true },
 }
 
 export const BUILT_IN_PROVIDER_IDS: ReadonlySet<string> = new Set(Object.keys(BUILT_IN_PROFILE_OPTIONS))
