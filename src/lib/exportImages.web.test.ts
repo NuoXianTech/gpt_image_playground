@@ -12,7 +12,6 @@ const mocks = vi.hoisted(() => ({
   getStoredThumbnailRecord: vi.fn(),
 }))
 
-vi.mock('./platform', () => ({ isTauri: false }))
 vi.mock('./imageCache', () => ({ cacheThumbnail: vi.fn() }))
 vi.mock('./db', () => mocks.db)
 vi.mock('./imageBlob', async (importOriginal) => ({

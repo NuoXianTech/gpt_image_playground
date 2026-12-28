@@ -10,7 +10,6 @@ import { normalizeProfileBaseUrl, normalizeReasoningEffort, normalizeStreamParti
 import { normalizeNewApiBaseUrl, shouldUseApiProxy } from '../lib/devProxy'
 import { isImportableConfigUrl } from '../lib/importableConfigUrl'
 import { isRecord } from '../lib/isRecord'
-import { isTauri } from '../lib/platform'
 import { isPresetConfigOnlyEnabled, isPresetProfile } from '../lib/presetRegistry'
 import { readRuntimeEnv } from '../lib/runtimeEnv'
 import { getCustomProviderIds, remapStoredProviderIds, normalizeCustomProviderDefinitions, SUB2API_PROVIDER } from './customProviderSchema'
@@ -23,10 +22,9 @@ type ApiProfileProviderDraft = NonNullable<ApiProfile['providerDrafts']>[ApiProv
 const OPENAI_DEFAULT_BASE_URL = 'https://api.openai.com/v1'
 export const RAW_DEFAULT_API_URL = readRuntimeEnv(import.meta.env?.VITE_DEFAULT_API_URL)
 export const DEFAULT_OPENAI_API_PROXY = readRuntimeEnv(import.meta.env?.VITE_API_PROXY_AVAILABLE) === 'true'
-export const DOCKER_DEPLOYMENT = readRuntimeEnv(import.meta.env?.VITE_DOCKER_DEPLOYMENT) === 'true'
 export const DEFAULT_API_URL_PATCH = isImportableConfigUrl(RAW_DEFAULT_API_URL)
   ? null
-  : parseDefaultApiUrl(RAW_DEFAULT_API_URL || (DOCKER_DEPLOYMENT && DEFAULT_OPENAI_API_PROXY ? '' : OPENAI_DEFAULT_BASE_URL))
+  : parseDefaultApiUrl(RAW_DEFAULT_API_URL || OPENAI_DEFAULT_BASE_URL)
 const OPENAI_DEFAULTS = !DEFAULT_API_URL_PATCH?.provider || DEFAULT_API_URL_PATCH.provider === 'openai' ? DEFAULT_API_URL_PATCH : null
 export const DEFAULT_BASE_URL = OPENAI_DEFAULTS?.baseUrl ?? (DEFAULT_API_URL_PATCH ? OPENAI_DEFAULT_BASE_URL : '')
 export { DEFAULT_IMAGES_MODEL } from '../domain/image/modelCatalog'
@@ -626,7 +624,7 @@ export function getApiProfileConnectionKey(profile: ApiProfile): string {
 
 export function shouldReturnBase64(profile: Pick<ApiProfile, 'baseUrl' | 'responseFormatB64Json'>) {
   if (profile.responseFormatB64Json !== undefined) return profile.responseFormatB64Json
-  if (isTauri) return false
+
   try {
     const host = new URL(profile.baseUrl).hostname
     return ['x.ai', 'volces.com', 'bytepluses.com'].some((domain) => host === domain || host.endsWith(`.${domain}`))

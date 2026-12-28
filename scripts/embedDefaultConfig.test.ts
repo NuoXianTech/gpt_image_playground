@@ -16,7 +16,7 @@ it('本地文件、远程 JSON、内嵌值和部署链接都在加载时拒绝�
   try {
     writeFileSync(file, json)
     vi.stubGlobal('fetch', vi.fn(async () => new Response(json)))
-    for (const source of [file, 'https://example.test/config.json', embedded, url, new URL(url).search, url.replace('https://example.test', 'gpt-image-playground://')]) {
+    for (const source of [file, 'https://example.test/config.json', embedded, url, new URL(url).search]) {
       await expect(embedDefaultConfig(source)).rejects.toThrow('id「new-api」与内置服务商冲突')
     }
     await expect(loadCustomProviderSettingsFromUrl(url)).rejects.toThrow('请修改自定义服务商 ID')

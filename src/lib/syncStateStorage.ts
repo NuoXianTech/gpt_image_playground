@@ -1,7 +1,6 @@
 import { create } from 'zustand'
 import { getSyncStateRecord, putSyncStateRecord } from './db'
 import { isRecord } from './isRecord'
-import { isTauri } from './platform'
 import { createEmptyBaseline, nextHlc, parseHlc, type SyncBaseline, type SyncImageMeta } from './syncModel'
 
 const LEGACY_LOCAL_STORAGE_KEY = 'gpt-image-playground-sync-state'
@@ -56,7 +55,6 @@ export function generateSyncId(): string {
 }
 
 function readLegacyLocalStorage(): string | null {
-  if (isTauri) return null
   try {
     return window.localStorage.getItem(LEGACY_LOCAL_STORAGE_KEY)
   } catch {
@@ -65,7 +63,6 @@ function readLegacyLocalStorage(): string | null {
 }
 
 function removeLegacyLocalStorage() {
-  if (isTauri) return
   try {
     window.localStorage.removeItem(LEGACY_LOCAL_STORAGE_KEY)
   } catch {

@@ -1,32 +1,25 @@
 import { useEffect, useRef, useState } from 'react'
 import { syncCloudData, useStore } from '../store'
 import { setUpdateModalOpen, useReleaseUpdates } from '../hooks/useReleaseUpdates'
-import { useTooltip } from '../hooks/useTooltip'
 import { getAgentConversationDisplayTitle } from '../lib/agentConversationState'
-import { detectOs } from '../lib/announcements'
 import { getPageScroller, getPageScrollTop } from '../lib/pageScroll'
-import { isIOS, isTauri } from '../lib/platform'
+import { isIOS } from '../lib/platform'
 import { isPresetConfigOnlyEnabled } from '../lib/presetConfig'
-import { RELEASES_PAGE_URL, shouldShowUpdate } from '../lib/releaseUpdates'
+import { shouldShowUpdate } from '../lib/releaseUpdates'
 import { hasSyncContentSelected, validateSyncConnectionConfig } from '../lib/syncConfig'
 import { useSyncStatus } from '../lib/syncStateStorage'
 import { dismissAllTooltips } from '../lib/tooltipDismiss'
-import ViewportTooltip from './ViewportTooltip'
 import { TooltipButton } from './TooltipButton'
 import HelpModal from './HelpModal'
 import HistoryModal from './HistoryModal'
 import { useFavoriteCollectionTitle } from './FavoriteCollections'
-import { CloudSyncIcon, DesktopDownloadIcon, EditIcon, HelpCircleIcon, HistoryIcon, InstallIcon, SettingsIcon } from './icons'
+import { CloudSyncIcon, EditIcon, HelpCircleIcon, HistoryIcon, InstallIcon, SettingsIcon } from './icons'
 import { t, useLanguage } from '../lib/i18n'
 
 type BeforeInstallPromptEvent = Event & {
   prompt: () => Promise<void>
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>
 }
-
-// 客户端目前只有 Windows 版，只向网页版的 Windows 用户显示下载入口
-const SHOW_CLIENT_DOWNLOAD = !isTauri
-  && detectOs(navigator.userAgent, (navigator as Navigator & { userAgentData?: { platform?: string } }).userAgentData?.platform, navigator.maxTouchPoints) === 'windows'
 
 function isInstalledPwa() {
   const nav = window.navigator as Navigator & { standalone?: boolean }
@@ -119,8 +112,6 @@ export default function Header() {
       return () => clearTimeout(timer)
     }
   }, [appMode, agentMobileHeaderVisible])
-
-  const clientTooltip = useTooltip()
 
   const canDirectSync = !validateSyncConnectionConfig(syncConfig) && hasSyncContentSelected(syncConfig, isPresetConfigOnlyEnabled())
 
@@ -295,8 +286,7 @@ export default function Header() {
             </button>
           </div>
           <div className="flex items-center gap-1 shrink-0">
-            {/* 有对应平台客户端下载入口时优先展示客户端，其余网页环境再显示 PWA 安装入口 */}
-            {!isTauri && !isPwaInstalled && !SHOW_CLIENT_DOWNLOAD && (
+            {!isPwaInstalled && (
               <TooltipButton
                 tooltip={t('header.installApp')}
                 onClick={() => {
@@ -307,27 +297,6 @@ export default function Header() {
               >
                 <InstallIcon className="w-5 h-5 text-fg-secondary" />
               </TooltipButton>
-            )}
-            {/* 窄屏时按钮区空间不足，同样不显示 */}
-            {SHOW_CLIENT_DOWNLOAD && (
-              <div
-                className="relative hidden sm:block"
-                {...clientTooltip.handlers}
-              >
-                <a
-                  href={`${RELEASES_PAGE_URL}/latest`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={() => dismissAllTooltips()}
-                  className="block p-2 rounded-lg hover:bg-fill transition-colors"
-                  aria-label={t('header.downloadDesktopApp')}
-                >
-                  <DesktopDownloadIcon className="w-5 h-5 text-fg-secondary" />
-                </a>
-                <ViewportTooltip {...clientTooltip.tooltipProps} className="whitespace-nowrap">
-                  {t('header.downloadDesktopApp')}
-                </ViewportTooltip>
-              </div>
             )}
             {syncConfig.enabled && (
               <TooltipButton
@@ -379,8 +348,6 @@ export default function Header() {
           </div>
         </div>
       </header>
-      
-      {/* Agent 模式下顶栏上推隐藏时的提示；停在 --safe-area-top 下方，客户端不被标题栏挡住 */}
       <div className={`fixed top-0 left-0 right-0 pr-[var(--page-scrollbar-width)] z-30 flex justify-center pointer-events-none transition-all duration-300 ease-in-out sm:hidden ${appMode === 'agent' && hintVisible && !agentMobileHeaderVisible ? 'translate-y-[var(--safe-area-top)] opacity-100' : '-translate-y-full opacity-0'}`}>
         <div className="bg-scrim-strong backdrop-blur-sm text-white text-xs px-3 py-1.5 rounded-b-xl shadow-lg">
           {t('header.pullDownToShowTheToolbar')}

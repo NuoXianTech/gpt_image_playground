@@ -19,13 +19,13 @@ export interface BuildExportZipOptions {
   exportTasks?: boolean
 }
 
-/** 客户端直接从磁盘读出的原图，ext 须与网页版 dataUrlToBytes 推出的扩展名一致 */
+/** 原图二进制，ext 须与 dataUrlToBytes 推出的扩展名一致 */
 export interface ExportImageFile extends Omit<StoredImage, 'dataUrl'> {
   ext: string
   bytes: Uint8Array
 }
 
-/** 客户端直接从磁盘读出的缩略图，ext 规则同上 */
+/** 缩略图二进制，ext 规则同上 */
 export interface ExportThumbnailFile extends Omit<StoredImageThumbnail, 'thumbnailDataUrl'> {
   ext: string
   bytes: Uint8Array
@@ -285,7 +285,7 @@ function getJsonEstimatedBytes(value: unknown) {
   return strToU8(JSON.stringify(value)).byteLength + ZIP_ENTRY_OVERHEAD_BYTES
 }
 
-/** 按文件字节数估算，客户端直接用磁盘上的文件大小，无需读出图片 */
+/** 按文件字节数估算备份大小 */
 export function getExportFileEstimatedBytes(imageBytes: number, thumbnailBytes?: number) {
   return imageBytes + (thumbnailBytes ?? 0) + ZIP_ENTRY_OVERHEAD_BYTES * (thumbnailBytes != null ? 2 : 1)
 }

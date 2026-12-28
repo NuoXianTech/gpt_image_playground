@@ -203,7 +203,7 @@ describe('Playground language', () => {
     expect(translateSettingsMessage('WebDAV 服务商详情（HTTP 400）。')).toBe('WebDAV 服务商详情（HTTP 400）。')
   })
 
-  it('fixes appended-hint newline stripping, timeout spacing, Tauri network prefixes, recursive image patterns, and duplicate ID names', async () => {
+  it('fixes appended-hint newline stripping, timeout spacing, recursive image patterns, and duplicate ID names', async () => {
     const locale = await import('./i18n')
     const { translateSettingsMessage, translateSyncSummary } = await import('./settingsMessages')
     locale.setLanguage('en')
@@ -228,23 +228,6 @@ describe('Playground language', () => {
       '请求超时：超过 60 秒仍未完成，请稍后重试或提高超时时间。官方流式接口不发送心跳，当前「请求中间步骤图像数」为 0，连接可能因无数据传输而断开。建议提高到 2 或 3。',
     )).toBe(
       'The request timed out after 60 seconds. Try again later or increase the timeout. The official streaming API sends no heartbeat. Set “Intermediate preview images” to 2 or 3 to keep the connection open.',
-    )
-
-    // Tauri Rust 中文网络错误前缀与通用提示同时翻译
-    expect(locale.translateMessage(
-      '无法连接到服务器。（unexpected eof）\n提示：请求立即失败，可能原因：\n· API 服务器不可达或地址有误，请检查 API URL 是否正确、服务是否正常运行',
-    )).toBe(
-      'Could not connect to the server. (unexpected eof)\nThe request failed immediately. Possible causes:\n• The API server is unreachable. Check the API URL and make sure the server is running.',
-    )
-
-    expect(locale.translateMessage(
-      '连接被服务器重置。（错误码 10054）\n提示：请求等待约 60 秒后被断开，这通常是 Nginx 等反向代理的默认超时，而非接口本身报错。可调大代理的超时时间（如 proxy_read_timeout），或降低图片尺寸/质量后重试。',
-    )).toBe(
-      'Connection reset by server. (Error code 10054)\nThe request disconnected after about 60 seconds, likely due to a reverse proxy timeout. Increase the proxy timeout (for example, proxy_read_timeout), or retry with a smaller image or lower quality.',
-    )
-
-    expect(locale.translateMessage('服务器未返回响应就关闭了连接。')).toBe(
-      'The server closed the connection without returning a response.',
     )
 
     // imageMessages 嵌套原因递归翻译

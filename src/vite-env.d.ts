@@ -7,8 +7,6 @@ interface ImportMetaEnv {
   readonly VITE_DEFAULT_API_URL?: string
   readonly VITE_API_PROXY_AVAILABLE?: string
   readonly VITE_API_PROXY_LOCKED?: string
-  readonly VITE_DOCKER_DEPLOYMENT?: string
-  readonly VITE_DOCKER_LEGACY_API_URL_USED?: string
   readonly VITE_SHOW_PRESET_CONFIG_ONLY?: string
   readonly VITE_SHOW_CONFIG_CHANGE_DIALOG?: string
   readonly VITE_LOCK_PRESET_CONFIG_PARAMS?: string
@@ -17,7 +15,6 @@ interface ImportMetaEnv {
   readonly VITE_DEFAULT_UI_FONT?: string
   readonly VITE_DEFAULT_MONO_FONT?: string
   readonly VITE_BUILTIN_FONT_SOURCE?: string
-  readonly VITE_WEB_APP_URL?: string
 }
 
 interface ImportMeta {

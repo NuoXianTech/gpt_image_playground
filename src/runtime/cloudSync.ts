@@ -5,7 +5,6 @@ import { getAllAgentConversations, getAllTasks } from '../lib/db'
 import { t } from '../lib/i18n'
 import { createSettingsErrorDialog, translateSettingsMessage, translateSyncSummary } from '../lib/settingsMessages'
 import { collectReferencedImageIds } from '../lib/imageReferences'
-import { isTauri } from '../lib/platform'
 import { isPresetConfigOnlyEnabled } from '../lib/presetConfig'
 import { throwIfAborted } from '../lib/serverSentEvents'
 import { getSyncScopeKey, hasSyncContentSelected, isLegacySyncScopeKey, normalizeSyncConcurrency, validateSyncConnectionConfig } from '../lib/syncConfig'
@@ -86,7 +85,7 @@ async function runWithCrossTabSyncLock<T>(
   run: () => Promise<T>,
   onBusy: () => T,
 ): Promise<T> {
-  if (isTauri || typeof navigator === 'undefined' || typeof navigator.locks?.request !== 'function') {
+  if (typeof navigator === 'undefined' || typeof navigator.locks?.request !== 'function') {
     return run()
   }
   let acquired = false
@@ -201,7 +200,7 @@ export async function syncCloudData(options: CloudSyncOptions = {}): Promise<Clo
       syncSettingsEnabled = syncSettings
 
       // 网页版尝试向浏览器申请持久化存储，降低磁盘紧张时自动回收 IndexedDB 的概率
-      if (!isTauri && typeof navigator !== 'undefined') {
+      if (typeof navigator !== 'undefined') {
         void navigator.storage?.persist?.().catch(() => undefined)
       }
 

@@ -3,7 +3,6 @@ import { createPortal } from 'react-dom'
 import { useDialogLayer } from '../hooks/useDialogLayer'
 import { cancelDataProgress, useDataProgress } from '../lib/dataProgress'
 import { formatBytes } from '../lib/formatBytes'
-import { isTauri } from '../lib/platform'
 import { useStore } from '../store'
 import { t, translateMessage, useLanguage } from '../lib/i18n'
 
@@ -112,7 +111,7 @@ export default function DataProgressDialog() {
         </div>
         <p className="mt-2 min-h-[1rem] text-xs tabular-nums text-fg-faint">{count}</p>
         {(progress.mode === 'import' || progress.mode === 'sync') && !progress.cancelable && (
-          <p className="mt-3 text-xs leading-relaxed text-fg-muted">{isTauri ? t('dataProgressDialog.savingKeepTheAppOpen') : t('dataProgressDialog.savingKeepThisTabOpen')}</p>
+          <p className="mt-3 text-xs leading-relaxed text-fg-muted">{t('dataProgressDialog.savingKeepThisTabOpen')}</p>
         )}
         {progress.cancelable && (
           <button

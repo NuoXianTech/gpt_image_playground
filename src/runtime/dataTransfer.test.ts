@@ -4,8 +4,8 @@ import type { AgentConversation, TaskRecord } from '../types'
 import { createDefaultFalProfile, createDefaultOpenAIProfile } from '../providers/profileConfig'
 import { DEFAULT_SETTINGS, normalizeSettings } from '../store/settingsSchema'
 import { getSelectedImageMentionLabel } from '../lib/promptImageMentions'
-import { hasActiveDataOperations, hasInterruptibleOperations, runExclusiveDataOperation, trackDataTransfer } from '../lib/dataOperations'
-import { cancelDataProgress, useDataProgress, useSettingsDataTransfer } from '../lib/dataProgress'
+import { hasActiveDataOperations } from '../lib/dataOperations'
+import { cancelDataProgress, useDataProgress } from '../lib/dataProgress'
 import * as exportImages from '../lib/exportImages'
 import { getLanguage, getLanguageMode, setLanguage } from '../lib/i18n'
 import { agentDraftKey } from '../lib/inputDraftState'
@@ -48,7 +48,6 @@ it('emits localized stage labels throughout a multipart export', async () => {
     return { images: [], thumbnailsByImageId: new Map() }
   })
   const saveFile = vi.spyOn(save, 'saveFile').mockImplementation(async (_data, path, opts) => {
-    opts?.onProgress?.(500, 500)
     return path
   })
   const stages: string[] = []
@@ -141,65 +140,6 @@ describe('data operation locking', () => {
     })])).toBe(true)
     expect(hasActiveDataOperations([task()], [])).toBe(false)
     expect(hasActiveDataOperations([task()], [], { total: 2, started: 1, finished: 0 })).toBe(true)
-  })
-
-  it('guards exclusive data operations and always resets transfer mode', async () => {
-    const gate = deferred<void>()
-    let busyCount = 0
-    const first = runExclusiveDataOperation('export', async () => {
-      expect(useSettingsDataTransfer.getState().mode).toBe('export')
-      expect(hasInterruptibleOperations([], [], null)).toBe(true)
-      await gate.promise
-      return 'done'
-    }, () => 'busy')
-
-    const second = await runExclusiveDataOperation('import', async () => 'unexpected', () => {
-      busyCount++
-      return 'busy'
-    })
-    expect(second).toBe('busy')
-    expect(busyCount).toBe(1)
-
-    gate.resolve()
-    expect(await first).toBe('done')
-    expect(useSettingsDataTransfer.getState().mode).toBeNull()
-    expect(hasInterruptibleOperations([], [], null)).toBe(false)
-  })
-
-  it('closing the client only warns about work that cannot resume after restart', async () => {
-    expect(hasInterruptibleOperations([task({ status: 'running' })], [], null)).toBe(true)
-    expect(hasInterruptibleOperations([task({ status: 'running', apiProvider: 'fal', falRequestId: 'req', falEndpoint: 'fal-ai/x' })], [], null)).toBe(false)
-    expect(hasInterruptibleOperations([task({ status: 'running', apiProvider: 'fal', falRequestId: 'req' })], [], null)).toBe(true)
-    expect(hasInterruptibleOperations([task({ status: 'running', customTaskId: 'job' })], [], null)).toBe(true)
-    expect(hasInterruptibleOperations([task({ status: 'running', apiProvider: 'custom-example', customTaskId: 'job' })], [], null)).toBe(false)
-    expect(hasInterruptibleOperations([task({ falRecoverable: true, apiProvider: 'fal', falRequestId: 'req', falEndpoint: 'fal-ai/x' })], [], null)).toBe(false)
-    expect(hasInterruptibleOperations([task()], [agentConversation({
-      rounds: [{
-        id: 'round-a',
-        index: 1,
-        userMessageId: 'message-a',
-        prompt: 'prompt',
-        inputImageIds: [],
-        outputTaskIds: [],
-        status: 'running',
-        error: null,
-        createdAt: 1,
-        finishedAt: null,
-      }],
-    })], null)).toBe(true)
-
-    let release = () => {}
-    const transfer = trackDataTransfer(() => new Promise<void>((resolve) => { release = resolve }))
-    expect(hasInterruptibleOperations([], [], null)).toBe(true)
-    release()
-    await transfer
-    expect(hasInterruptibleOperations([], [], null)).toBe(false)
-
-    // 批量中尚未开始的提示词只在内存中，即使已开始的任务都可恢复也要提示
-    const recoverable = [task({ status: 'running', apiProvider: 'custom-example', customTaskId: 'job' })]
-    expect(hasInterruptibleOperations(recoverable, [], { total: 3, started: 1, finished: 0 })).toBe(true)
-    expect(hasInterruptibleOperations(recoverable, [], { total: 3, started: 3, finished: 2 })).toBe(false)
-    expect(hasInterruptibleOperations(recoverable, [], null)).toBe(false)
   })
 })
 

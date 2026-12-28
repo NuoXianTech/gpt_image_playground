@@ -15,7 +15,7 @@ import {
 } from './imagePipeline'
 import { isRecord } from '../lib/isRecord'
 import { t } from '../i18n'
-import { apiFetch, FetchConnectError } from '../lib/platform'
+import { apiFetch } from '../lib/platform'
 
 type ImageOutputOptions = ReturnType<typeof resolveImageSpec>['output']
 
@@ -90,7 +90,6 @@ function getTaskState(payload: unknown, poll: CustomProviderPollMapping): 'succe
 
 export function isNetworkRecoverableError(err: unknown): boolean {
   if (typeof DOMException !== 'undefined' && err instanceof DOMException && err.name === 'AbortError') return true
-  if (err instanceof FetchConnectError) return true
   const message = err instanceof Error ? err.message : String(err)
   return /abort|network|failed to fetch|fetch failed|load failed|timeout|连接|断开|中断/i.test(message)
 }
@@ -316,7 +315,6 @@ export async function pollCustomTaskResult(
       if (!taskResponse.ok) {
         const status = taskResponse.status
         if (status === 408 || status === 429 || status >= 500) {
-          // 不读的响应体要主动取消，否则客户端中连接会保留到服务端发完为止
           void taskResponse.body?.cancel().catch(() => undefined)
           continue
         }

@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { fileURLToPath } from 'node:url'
 import { loadEmbeddedDefaultConfig } from '../src/lib/customProviderConfigUrl'
 import { parseDefaultApiUrl } from '../src/lib/defaultApiUrl'
 import { EMBEDDED_CONFIG_PREFIX, parseConfigUrl } from '../src/lib/importableConfigUrl'
@@ -30,11 +30,4 @@ export async function embedDefaultConfig(value: string) {
   }
   importCustomProviderSettingsFromJson(json, [], { deploymentConfig: true })
   return EMBEDDED_CONFIG_PREFIX + Buffer.from(json).toString('base64')
-}
-
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  embedDefaultConfig(process.env.DEFAULT_API_URL ?? '').then((value) => process.stdout.write(value)).catch((err) => {
-    console.error('部署配置加载失败：', err.message)
-    process.exitCode = 1
-  })
 }

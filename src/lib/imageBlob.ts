@@ -1,6 +1,6 @@
 import type { StoredImage, StoredImageThumbnail } from '../types'
 import { blobToDataUrl } from './dataUrl'
-import { dataUrlToPayload, RAW_DATA_URL_MIME } from './dbTauri'
+import { dataUrlToPayload, RAW_DATA_URL_MIME } from './dataUrl'
 import { dbTransaction, openDB, STORE_IMAGES, STORE_THUMBNAILS, THUMBNAIL_VERSION_INDEX } from './idb'
 
 /**

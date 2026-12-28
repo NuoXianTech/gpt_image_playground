@@ -11,8 +11,8 @@ body:
         <details>
         <summary>Troubleshooting API and image requests</summary>
 
-        - **Web API request blocked by CORS:** Use the Windows client, or configure the API proxy for a Docker or local development deployment. See the [deployment guide](https://github.com/CookSleep/gpt_image_playground/blob/main/README.md#docker-deployment).
-        - **Image download:** If the API returned an image URL but the image host blocks cross-origin downloads, use the Windows client or request Base64 image data if your provider supports it.
+        - **Web API request blocked by CORS:** Use the local development app, or configure the API proxy for a local development deployment. See the [deployment guide](https://github.com/CookSleep/gpt_image_playground/blob/main/README.md).
+        - **Image download:** If the API returned an image URL but the image host blocks cross-origin downloads, use the local development app or request Base64 image data if your provider supports it.
         - **Unrecognized response format:** Open the task details and select **View raw response**. For a nonstandard API, check the result paths in your [custom provider configuration](https://github.com/CookSleep/gpt_image_playground/blob/main/README.md#custom-provider-config) against the provider’s documentation.
         - **Codex API:** We recommend [CLIProxyAPI (CPA)](https://github.com/router-for-me/CLIProxyAPI).
 
@@ -78,11 +78,9 @@ body:
       label: Deployment method
       description: Select the deployment you used.
       options:
-        - Windows client
         - Vercel
         - GitHub Pages
         - Cloudflare Workers
-        - Docker
         - Local deployment
         - Other
     validations:
@@ -108,7 +106,7 @@ body:
     id: browser
     attributes:
       label: Runtime environment
-      description: Specify your browser or Windows client and your operating system.
+      description: Specify your browser or local development app and your operating system.
     validations:
       required: true
 
@@ -144,7 +142,7 @@ body:
       description: |-
         Attach relevant console errors, screenshots, or a recording. Omit API keys.
 
-        For web errors, check the browser console and the Network panel. In the Windows client, you can attach logs from **Settings → Preferences → Diagnostics**.
+        For web errors, check the browser console and the Network panel. In the local development app, you can attach logs from **Settings → Preferences → Diagnostics**.
     validations:
       required: false
 

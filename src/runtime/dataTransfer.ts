@@ -10,7 +10,6 @@ import {
   getAllTasks, clearTasks as dbClearTasks, getAllAgentConversations, getImage, getAllImageIds,
   putImage, putImageThumbnail, clearImages, storeImage,
 } from '../lib/db'
-import { getExistingImageIds } from '../lib/dbTauri'
 import { t } from '../lib/i18n'
 import { createSettingsErrorDialog, translateSettingsMessage } from '../lib/settingsMessages'
 import { isHttpUrl } from '../providers/imagePipeline'
@@ -36,8 +35,8 @@ import { mergeFavoriteCollections, normalizeLoadedFavoriteState, resolveDefaultF
 import { mergePersistedAgentConversations } from '../lib/persistedState'
 import { AGENT_STOPPED_MESSAGE, getTaskRecoveryKind, markInterruptedRunningTasks } from '../lib/taskState'
 import { collectReferencedImageIds, getReferencedImageIds } from '../lib/imageReferences'
-import { apiFetch, isTauri } from '../lib/platform'
-import { pickSaveDir, saveFile, saveFileToDir, type SaveOptions } from '../lib/saveFile'
+import { apiFetch } from '../lib/platform'
+import { saveFile } from '../lib/saveFile'
 import { endDataProgress, setDataProgressCancelable, startDataProgress, updateDataProgress, useSettingsDataTransfer } from '../lib/dataProgress'
 import { throwIfAborted } from '../lib/serverSentEvents'
 import { refreshSyncStatusFromStorage, resetLocalSyncBaseline } from '../lib/syncStateStorage'
@@ -53,7 +52,6 @@ let blobMigrationTimer: ReturnType<typeof setTimeout> | null = null
 let blobMigrationUnsubscribe: (() => void) | null = null
 
 function scheduleImageBlobMigration() {
-  if (isTauri) return
   if (blobMigrationTimer) {
     clearTimeout(blobMigrationTimer)
     blobMigrationTimer = null
@@ -307,7 +305,7 @@ export interface ExportOptions {
 
 export async function exportData(options: ExportOptions = { exportConfig: true, exportTasks: true }) {
   await runExclusiveDataOperation('export', async () => {
-    // 导出全程可取消：网页版放弃后续下载，客户端丢弃正在写入的临时文件
+    // 取消导出时放弃后续下载
     const signal = startDataProgress('export', true)
     let savedParts = 0
     try {
@@ -318,9 +316,7 @@ export async function exportData(options: ExportOptions = { exportConfig: true, 
       const exportedAgentConversations = options.exportTasks ? getPersistableAgentConversations(agentConversations) : []
       const referencedImageIds = options.exportTasks ? collectReferencedImageIds(tasks, exportedAgentConversations) : null
       const imageIds = referencedImageIds?.size
-        ? isTauri
-          ? Array.from(await getExistingImageIds(Array.from(referencedImageIds)))
-          : (await getAllImageIds()).filter((id) => referencedImageIds.has(id))
+        ? (await getAllImageIds()).filter((id) => referencedImageIds.has(id))
         : []
       const exportedAt = Date.now()
       const params = {
@@ -342,11 +338,6 @@ export async function exportData(options: ExportOptions = { exportConfig: true, 
       throwIfAborted(signal)
       const plan = getExportZipPlan(params, imageSizes)
       const backupId = `${exportedAt}`
-      // 客户端分卷备份时先选择目录，一次写入全部分卷，替代浏览器的多文件下载
-      if (isTauri && plan.length > 1) updateDataProgress('选择保存位置')
-      const dir = isTauri && plan.length > 1 ? await pickSaveDir() : null
-      if (isTauri && plan.length > 1 && !dir) return
-      let savedPath = ''
       const imageTotal = plan.reduce((sum, part) => sum + part.imageIds.length, 0)
       let imagesRead = 0
 
@@ -377,28 +368,15 @@ export async function exportData(options: ExportOptions = { exportConfig: true, 
         throwIfAborted(signal)
         const saveStage = part ? () => t('dataProgressDialog.savingFilesPart', part) : '保存文件'
         updateDataProgress(saveStage)
-        const saveOpts: SaveOptions = { signal, onProgress: (written, total) => updateDataProgress(saveStage, written, total, 'byte') }
-        if (dir) {
-          await saveFileToDir(dir, result.bytes, fileName, saveOpts)
-          savedParts++
-          continue
-        }
-        // 客户端直接传字节给 Rust 写入，不再复制一份 Blob
-        const saved = await saveFile(isTauri ? result.bytes : createExportBlob(result.bytes), fileName, saveOpts)
-        if (!saved) return
+        await saveFile(createExportBlob(result.bytes), fileName, { signal })
         savedParts++
-        savedPath = saved
         if (partNumber < plan.length) await new Promise((resolve) => setTimeout(resolve, 150))
       }
-      const msg = dir
-        ? t('dataTransfer.exportedZipFilesTo', { count: plan.length, path: dir.path })
-        : plan.length > 1 ? t('dataTransfer.downloadingZipFilesIfBlockedAllowMultiple', { count: plan.length }) : isTauri ? t('dataTransfer.exportedTo', { savedPath }) : t('dataTransfer.dataExported')
+      const msg = plan.length > 1 ? t('dataTransfer.downloadingZipFilesIfBlockedAllowMultiple', { count: plan.length }) : t('dataTransfer.dataExported')
       useStore.getState().showToast(msg, 'success')
     } catch (e) {
       if (signal.aborted) {
-        useStore.getState().showToast(savedParts ? isTauri
-          ? t('dataTransfer.exportCanceledYouCanDeleteTheIncomplete', { count: savedParts })
-          : t('dataTransfer.exportCanceledYouCanDeleteTheIncomplete2', { count: savedParts }) : t('dataTransfer.exportCanceled'), 'info')
+        useStore.getState().showToast(savedParts ? t('dataTransfer.exportCanceledYouCanDeleteTheIncomplete2', { count: savedParts }) : t('dataTransfer.exportCanceled'), 'info')
         return
       }
       console.error('exportData failed', e)

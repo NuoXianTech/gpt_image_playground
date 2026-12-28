@@ -1,20 +1,13 @@
-import { useEffect, useState } from 'react'
 import { Trans } from 'react-i18next'
 import type { AppSettings } from '../../types'
-import { markSaveLocationAsked } from '../../hooks/useSaveLocationPrompt'
 import { requestBrowserNotificationPermission, type BrowserNotificationPermissionResult } from '../../lib/browserNotification'
 import { DEFAULT_PRIVACY_MODE_SHORTCUT } from '../../lib/keyboardShortcut'
-import { isTauri } from '../../lib/platform'
-import { getDefaultSaveDir, openDefaultSaveDir } from '../../lib/saveFile'
-import { openTauriLogDir } from '../../lib/tauriLog'
 import { useStore } from '../../store'
 import Select from '../Select'
 import { Switch } from '../Switch'
-import ProxySettingsSection from './ProxySettingsSection'
 import { SETTING_ACTION_BUTTON_CLASS, SETTING_SELECT_SM_CLASS, SETTING_SELECT_WRAPPER_CLASS, SettingRow } from './settingFields'
 import ShortcutRecorder from './ShortcutRecorder'
 import { ZIP_DOWNLOAD_ROUTE_OPTIONS } from './ZipDownloadRouteModal'
-import { changeSaveDirWithMigration } from './saveDirMigration'
 import { i18n, t, useLanguage } from '../../lib/i18n'
 
 interface GeneralSettingsTabProps {
@@ -30,7 +23,6 @@ export default function GeneralSettingsTab({
 }: GeneralSettingsTabProps) {
   useLanguage()
   const showToast = useStore((s) => s.showToast)
-  const [defaultSaveDir, setDefaultSaveDir] = useState('')
 
   const enabledZipDownloadRouteCount = ZIP_DOWNLOAD_ROUTE_OPTIONS
     .filter((option) => draft.zipDownloadRoutes.includes(option.route))
@@ -42,11 +34,11 @@ export default function GeneralSettingsTab({
 
   const showNotificationPermissionMessage = (result: Exclude<BrowserNotificationPermissionResult, { ok: true }>) => {
     if (result.reason === 'unsupported') {
-      showToast(isTauri ? t('generalSettingsTab.systemNotificationsAreUnavailableHere') : t('generalSettingsTab.thisBrowserDoesNotSupportSystemNotifications'), 'error')
+      showToast(t('generalSettingsTab.thisBrowserDoesNotSupportSystemNotifications'), 'error')
     } else if (result.reason === 'insecure') {
       showToast(t('generalSettingsTab.systemNotificationsRequireHttpsOrLocalhost'), 'error')
     } else if (result.reason === 'denied') {
-      showToast(isTauri ? t('generalSettingsTab.notificationsAreBlockedAllowThisAppIn') : t('generalSettingsTab.notificationsAreBlockedAllowThemInThis'), 'error')
+      showToast(t('generalSettingsTab.notificationsAreBlockedAllowThemInThis'), 'error')
     } else {
       showToast(t('generalSettingsTab.systemNotificationsWereNotEnabled'), 'info')
     }
@@ -64,42 +56,6 @@ export default function GeneralSettingsTab({
       showToast(t('generalSettingsTab.taskNotificationsEnabled'), 'success')
     } else {
       showNotificationPermissionMessage(result)
-    }
-  }
-
-  useEffect(() => {
-    if (!isTauri) return
-    getDefaultSaveDir().then(setDefaultSaveDir).catch((err) => {
-      console.error('读取默认保存地址失败：', err)
-      setDefaultSaveDir(typeof err === 'string' ? err : t('generalSettingsTab.couldNotReadTheDefaultSaveLocation'))
-    })
-  }, [])
-
-  const handleChangeDefaultSaveDir = async () => {
-    try {
-      const dir = await changeSaveDirWithMigration()
-      if (dir) setDefaultSaveDir(dir)
-    } catch (err) {
-      console.error('更改默认保存地址失败：', err)
-      showToast(typeof err === 'string' ? err : t('generalSettingsTab.couldNotChangeTheDefaultSaveLocation'), 'error')
-    }
-  }
-
-  const handleOpenDefaultSaveDir = async () => {
-    try {
-      await openDefaultSaveDir()
-    } catch (err) {
-      console.error('打开默认保存地址失败：', err)
-      showToast(typeof err === 'string' ? err : t('generalSettingsTab.couldNotOpenTheDefaultSaveLocation'), 'error')
-    }
-  }
-
-  const handleOpenLogDir = async () => {
-    try {
-      await openTauriLogDir()
-    } catch (err) {
-      console.error('打开日志目录失败：', err)
-      showToast(typeof err === 'string' ? err : t('generalSettingsTab.couldNotOpenTheLogFolder'), 'error')
     }
   }
 
@@ -307,45 +263,6 @@ export default function GeneralSettingsTab({
           )}
           description={zipDownloadRouteSummary}
         />
-        {isTauri && (
-          <>
-            <SettingRow
-              label={t('generalSettingsTab.fileSaveLocation')}
-              control={(
-                <div className={SETTING_SELECT_WRAPPER_CLASS}>
-                  <Select
-                    fitOptions
-                    value={draft.saveLocationMode}
-                    onChange={(val) => {
-                      markSaveLocationAsked()
-                      commitSettings({ ...draft, saveLocationMode: val as AppSettings['saveLocationMode'] })
-                    }}
-                    options={[
-                      { label: t('generalSettingsTab.askEachTime'), value: 'ask' },
-                      { label: t('common.defaultLocation'), value: 'default' },
-                    ]}
-                    className={SETTING_SELECT_SM_CLASS}
-                  />
-                </div>
-              )}
-              description={t('generalSettingsTab.chooseALocationForEachImageZip')}
-            />
-            <SettingRow
-              label={t('generalSettingsTab.defaultSaveLocation')}
-              control={(
-                <div className="flex shrink-0 gap-2">
-                  <button type="button" onClick={handleChangeDefaultSaveDir} className={SETTING_ACTION_BUTTON_CLASS}>
-                    {t('generalSettingsTab.change')}
-                  </button>
-                  <button type="button" onClick={handleOpenDefaultSaveDir} className={SETTING_ACTION_BUTTON_CLASS}>
-                    {t('common.open')}
-                  </button>
-                </div>
-              )}
-              description={<span className="break-all">{defaultSaveDir || t('common.loading2')}</span>}
-            />
-          </>
-        )}
       </section>
       <section className="space-y-4">
         <h4 className="text-sm font-bold text-fg">{t('generalSettingsTab.notifications')}</h4>
@@ -358,9 +275,7 @@ export default function GeneralSettingsTab({
               label={t('generalSettingsTab.notifyWhenTasksSucceedOrFail')}
             />
           )}
-          description={isTauri
-            ? t('generalSettingsTab.sendSystemNotificationsWhenGalleryGenerationOr')
-            : t('generalSettingsTab.sendBrowserNotificationsWhenGalleryGenerationOr')}
+          description={t('generalSettingsTab.sendBrowserNotificationsWhenGalleryGenerationOr')}
         />
       </section>
       <section className="space-y-4">
@@ -411,7 +326,6 @@ export default function GeneralSettingsTab({
           )}
         />
       </section>
-      {isTauri && <ProxySettingsSection />}
       <section className="space-y-4">
         <h4 className="text-sm font-bold text-fg">{t('generalSettingsTab.updates')}</h4>
         <SettingRow
@@ -426,31 +340,6 @@ export default function GeneralSettingsTab({
           description={t('generalSettingsTab.checkGithubOnStartupAndShowNew')}
         />
       </section>
-      {isTauri && (
-        <section className="space-y-4">
-          <h4 className="text-sm font-bold text-fg">{t('generalSettingsTab.diagnostics')}</h4>
-          <SettingRow
-            label={t('generalSettingsTab.writeLogFiles')}
-            control={(
-              <Switch
-                checked={draft.writeLogFile}
-                onChange={(checked) => commitSettings({ ...draft, writeLogFile: checked })}
-                label={t('generalSettingsTab.writeLogFiles')}
-              />
-            )}
-            description={t('generalSettingsTab.recordWarningsAndErrorsToHelpDiagnose')}
-          />
-          <SettingRow
-            label={t('generalSettingsTab.logFolder')}
-            control={(
-              <button type="button" onClick={handleOpenLogDir} className={SETTING_ACTION_BUTTON_CLASS}>
-                {t('common.open')}
-              </button>
-            )}
-            description={t('generalSettingsTab.logsAreInTheLogsSubfolderOf')}
-          />
-        </section>
-      )}
     </div>
   )
 }

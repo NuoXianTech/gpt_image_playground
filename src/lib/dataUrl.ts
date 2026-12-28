@@ -54,3 +54,31 @@ export async function blobToDataUrl(blob: Blob, fallbackMime = 'application/octe
 export function fileToDataUrl(file: File): Promise<string> {
   return blobToDataUrl(file, file.type || 'application/octet-stream')
 }
+
+export const RAW_DATA_URL_MIME = 'text/x-data-url'
+
+/**
+ * base64 dataUrl 解码成二进制。读回时会重新编码成规范 base64，因此只接受规范形式，
+ * 保证读回的 dataUrl 与原串完全一致（图片 id 是原串的哈希）；其他情况按原文保存，读取时原样返回
+ */
+export function dataUrlToPayload(dataUrl: string): { mime: string; bytes: Uint8Array } {
+  const raw = { mime: RAW_DATA_URL_MIME, bytes: new TextEncoder().encode(dataUrl) }
+  const comma = dataUrl.indexOf(',')
+  const head = comma > 0 ? dataUrl.slice(0, comma) : ''
+  if (!head.startsWith('data:') || !head.endsWith(';base64')) return raw
+  const mime = head.slice(5, -7)
+  // mime 会放进请求头：只接受可打印 ASCII，且首尾不能有空格（请求头会去掉首尾空白）
+  if (!/^[!-~]([ -~]*[!-~])?$/.test(mime) || mime === RAW_DATA_URL_MIME) return raw
+  const base64 = dataUrl.slice(comma + 1)
+  if (base64.length % 4 || !/^[A-Za-z0-9+/]*={0,2}$/.test(base64)) return raw
+  const bytes = base64ToBytes(base64)
+  // 字符集和长度合规后，只有末尾一组可能含非零的多余比特，重新编码末尾一组即可确认是否规范
+  const tailLen = 3 - (base64.endsWith('==') ? 2 : base64.endsWith('=') ? 1 : 0)
+  if (base64 && bytesToBase64(bytes.subarray(bytes.length - tailLen)) !== base64.slice(-4)) return raw
+  return { mime, bytes }
+}
+
+export function payloadToDataUrl(mime: string, bytes: Uint8Array): string {
+  if (mime === RAW_DATA_URL_MIME) return new TextDecoder().decode(bytes)
+  return `data:${mime};base64,${bytesToBase64(bytes)}`
+}

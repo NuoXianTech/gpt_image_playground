@@ -6,6 +6,7 @@
 
 - React 19 + Vite + TypeScript 前端应用，使用 Zustand 状态管理、Tailwind CSS 样式。
 - 源码在 `src/`，构建产物由 Vite 生成，不要手动编辑 `dist/`。
+- 项目仅提供 Web 应用，使用浏览器存储和下载 API。
 - 包管理器为 npm（有 `package-lock.json`），不要使用 yarn 或 pnpm。
 
 ## 常用命令
@@ -17,12 +18,12 @@
 | 构建 | `npm run build` |
 | 运行测试 | `npm test` |
 | 监听测试 | `npm run test:watch` |
-| 生成第三方许可清单（需要先安装 cargo-about：`cargo install cargo-about --version 0.9.2 --locked --features cli`） | `npm run notices` |
+| 生成第三方许可清单 | `npm run notices` |
 
 - 测试使用 Vitest，已有多个 `*.test.ts` 文件。
 - 不要新增 lint/formatter 配置文件，除非明确要求。
 - 测试在本地运行，不添加 push 或 PR 触发的 CI 测试工作流。
-- 换行遵循 `.gitattributes`：通常使用 LF，PowerShell 脚本使用 CRLF。Rust 使用 `cargo fmt`。
+- 换行遵循 `.gitattributes`：通常使用 LF，PowerShell 脚本使用 CRLF。
 
 ## 代码风格（强制）
 
@@ -180,7 +181,7 @@ else params = baseParams
 - 多语言控件与导航宽度按内容自适应（优先用 `w-max` 搭配 `min-w-*`/`max-w-*`，或在弹性布局里用 `min-w-0 flex-1` + `truncate`），避免为适配英文写死过宽的固定宽度；下拉框按选项定宽时使用 `Select` 的 `fitOptions`（设置项复用 `SETTING_SELECT_WRAPPER_CLASS`），切换状态或字重易抖动时用 `grid` + `data-sizer`（`after:content-[attr(data-sizer)]`）零高度占位，不污染 `textContent` 与无障碍名称。
 - 英文配置名、选项与设置路径强调与中文 `「...」` 对应：在确认弹窗（`renderMessage`）中用 `**...**` 或 `“...”` 保持加粗，在公告、Toast、气泡与设置说明等纯文本中使用英文弯引号 `“...”`（如 `“Settings → API configuration”`）。
 - 界面提供给用户复制给外部 LLM 的提示词（如 `src/lib/settingsCustomProvider.ts` 中的自定义服务商提示词）按当前界面语言维护中英文版本，并同步更新 `docs/custom-provider-llm-prompt.md` 与 `docs/custom-provider-llm-prompt.en.md`。
-- 客户端附带的面向用户 Skill 位于 `src-tauri/resources/skills/gpt-image-playground/` 与 `src-tauri/resources/skills/en/gpt-image-playground/`（均保留 `name: gpt-image-playground` 供切换语言时自动更新），`references/custom-provider.md` 与 `settingsCustomProvider.ts` 保持同步；面向本仓库开发者的工作区 Skill 统一存放在 `.agents/skills/`。
+- 面向本仓库开发者的工作区 Skill 统一存放在 `.agents/skills/`。
 - `README.md` 保持简体中文为默认并在顶部保留英文切换链接，功能或配置变更时同步更新 `README.en.md`。
 - `public/announcements.json` 新增公告时同步补充 `locales.en`（媒体 HTML 含文字时同步提供英文版）。
 
@@ -206,17 +207,12 @@ else params = baseParams
   - `package-lock.json` 顶层及根包的 `version`。
   - `public/sw.js` 的 `CACHE_NAME` 版本，确保旧缓存能够在 Service Worker 激活时清理。
   - `RELEASE.md` 中英文标题中的版本号和日期。
-  - `src-tauri/Cargo.toml` 的 `version`，以及 `src-tauri/Cargo.lock` 中 `gpt-image-playground` 包的 `version`（`tauri.conf.json` 直接引用 `package.json`，无需修改）。
-- 客户端更新包由 `tauri build` 用私钥签名（`TAURI_SIGNING_PRIVATE_KEY`，私钥设有密码，需同时提供 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`；GitHub Secrets 中两者都要设置，本机打包时以环境变量传入，密码不得写进任何文件或提交），发布的 Release 中必须包含安装包、对应的 `.sig` 和 `latest.json`，否则客户端的应用内更新会提示找不到更新包；私钥不得提交进仓库。
-- 推送 `v版本号` tag 会触发 `.github/workflows/tauri-release.yml`（只由推送 tag 触发，不提供为已有 tag 手动重新构建的入口；已发布版本有问题时发布新版本修复）：校验 tag 与 `package.json`、`Cargo.toml` 的版本一致，在 Windows 上构建 NSIS 安装包，并把安装包、`.sig` 和 `latest.json` 上传到该 tag 的 Release。工作流最后用 `gh release edit` 把 Release 的标题设为 tag、正文设为 `RELEASE.md` 中对应版本的段落，并设为正式版（非草稿、非预发布）；手动创建的 Release 也会被覆盖。因此先在 `RELEASE.md` 写好该版本再打 tag，正文以 `RELEASE.md` 为准；不要预先手动创建草稿 Release（tauri-action 查找已有 Release 时不匹配草稿，会另建一个），之后也不要把 Release 改为草稿或预发布，否则客户端的更新地址（`releases/latest/download/latest.json`）找不到它。
-- 网页版部署（`deploy.yml` 的 GitHub Pages 和 `vercel-tag-deploy.yml` 的 Vercel）和 Docker 镜像构建（`docker.yml`）在配置了签名私钥的仓库中由该工作流成功后触发，确保它们上线时客户端 Release 已存在；未配置签名私钥时客户端构建跳过，推送 tag 后直接部署。
-- 修改 `src-tauri/windows/installer.nsi`（基于 Tauri 内置模板的自定义 NSIS 模板）或升级 `@tauri-apps/cli` 时，需对照新版内置模板同步，并在本机用 `npm run tauri:build` 构建后实测安装、覆盖安装和卸载。
 - 更新后全局搜索旧版本号，确认没有遗漏仍需同步的位置；历史发布记录中的旧版本号不需要修改。
 - 发布前运行 `npm run build` 和 `npm test`，并复查最终差异。
 
 ## 架构约束
 
-- **依赖协议**：只引入 MIT、Apache 2.0、BSD、ISC、Zlib、公有领域等宽松协议的依赖，**不引入 GPL / AGPL / LGPL**。新增依赖前先确认协议；第三方许可清单 `src/assets/third-party-notices.txt` 是提交进仓库的生成文件，在 **「设置 → 关于 → 第三方许可」** 中显示（Web 版与客户端相同），Rust 或前端依赖变化后运行 `npm run notices` 重新生成并一起提交；Rust 依赖中出现新的宽松协议时先确认，再加入 `src-tauri/about.toml` 的 `accepted`；npm 包中没有许可文件时生成会失败，需从上游仓库对应版本取许可原文放进 `third-party-licenses/npm/`。Tauri 等带进来的 MPL-2.0 间接依赖（未修改）可以接受，许可清单中注明其源码位置。
+- **依赖协议**：只引入 MIT、Apache 2.0、BSD、ISC、Zlib、公有领域等宽松协议的依赖，不引入 GPL / AGPL / LGPL。新增依赖前先确认协议；前端依赖变化后运行 `npm run notices`，生成并提交 `src/assets/third-party-notices.txt`，供「设置 → 关于 → 第三方许可」显示。npm 包中没有许可文件时，从上游仓库对应版本取许可原文放进 `third-party-licenses/npm/`。
 - 新增纯函数优先放在 `src/lib/`，任务执行和恢复逻辑放在 `src/runtime/`。
 - 避免在多处重复定义相同工具函数（如 `blobToDataUrl`），优先复用 `src/lib/` 中已有导出。
 - 新增较大功能时，优先拆成独立模块（lib 函数 + hook + 组件），而非全部塞进现有大文件。

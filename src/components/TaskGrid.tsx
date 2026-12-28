@@ -1,9 +1,8 @@
 import { useRef } from 'react'
-import { Trans } from 'react-i18next'
 import type { TaskRecord } from '../types'
 import { useStore, reuseConfig, editOutputs, removeTask } from '../store'
 import { getPageScrollTop } from '../lib/pageScroll'
-import { isMac, isTauri } from '../lib/platform'
+import { isMac } from '../lib/platform'
 import { getIndexesInRect } from '../lib/virtualGrid'
 import { useDragSelect } from '../hooks/useDragSelect'
 import { useFilteredGalleryTasks } from '../hooks/useFilteredGalleryTasks'
@@ -11,7 +10,7 @@ import { useVirtualGrid } from '../hooks/useVirtualGrid'
 import { useVisibleTasks } from '../hooks/usePrivacyMode'
 import { ImageIcon } from './icons'
 import TaskCard from './TaskCard'
-import { i18n, t, useLanguage } from '../lib/i18n'
+import { t, useLanguage } from '../lib/i18n'
 
 export default function TaskGrid() {
   useLanguage()
@@ -21,7 +20,6 @@ export default function TaskGrid() {
   const filterFavorite = useStore((s) => s.filterFavorite)
   const setDetailTaskId = useStore((s) => s.setDetailTaskId)
   const setConfirmDialog = useStore((s) => s.setConfirmDialog)
-  const setShowSettings = useStore((s) => s.setShowSettings)
   const selectedTaskIds = useStore((s) => s.selectedTaskIds)
   const setSelectedTaskIds = useStore((s) => s.setSelectedTaskIds)
   const rootRef = useRef<HTMLDivElement>(null)
@@ -84,24 +82,6 @@ export default function TaskGrid() {
           <>
             <ImageIcon className="w-16 h-16 mx-auto mb-4 text-fg-disabled" strokeWidth={1} />
             <p className="text-sm">{t('taskGrid.enterAPromptToGenerateAnImage')}</p>
-            {isTauri && !tasks.length && (
-              <p className="mt-3 text-xs">
-                <Trans
-                  i18n={i18n}
-                  i18nKey="taskGrid.webMigrationHint"
-                  components={{
-                    strong: <strong className="font-semibold" />,
-                    importBtn: (
-                      <button
-                        type="button"
-                        onClick={() => setShowSettings(true, 'data')}
-                        className="mx-0.5 text-tone-blue hover:text-tone-blue-strong hover:underline"
-                      />
-                    ),
-                  }}
-                />
-              </p>
-            )}
           </>
         )}
       </div>

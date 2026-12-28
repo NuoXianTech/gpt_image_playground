@@ -5,7 +5,6 @@ import { useDialogLayer } from '../hooks/useDialogLayer'
 import { useSettingsDataTransfer } from '../lib/dataProgress'
 import { isApiProxyAvailable, isApiProxyLocked, readClientDevProxyConfig } from '../lib/devProxy'
 import { t, useLanguage } from '../lib/i18n'
-import { isTauri } from '../lib/platform'
 import { isPresetProfileLocked } from '../lib/presetConfig'
 import { isProfileApiProxyEligible, isSameModelListConnection, prepareSettingsForCommit } from '../lib/settingsActions'
 import { splitModelList } from '../providers/profileConfig'
@@ -24,7 +23,6 @@ import GeneralSettingsTab from './settings/GeneralSettingsTab'
 import ModelListModal from './settings/ModelListModal'
 import ProfileImportUrlModal from './settings/ProfileImportUrlModal'
 import SettingsNavigation from './settings/SettingsNavigation'
-import SkillSettingsSection from './settings/SkillSettingsSection'
 import SyncSettingsTab from './settings/SyncSettingsTab'
 import ZipDownloadRouteModal from './settings/ZipDownloadRouteModal'
 
@@ -96,25 +94,15 @@ export default function SettingsModal() {
       ...displaySettings,
       profiles: displaySettings.profiles.map((profile) => ({
         ...profile,
-        // 客户端不使用代理，但保留已保存的设置，导回网页版时仍然有效
+
         apiProxy: isProfileApiProxyEligible(displaySettings, profile) && apiProxyAvailable
           ? (apiProxyLocked || profile.apiProxy)
-          : isTauri && profile.apiProxy,
+          : false,
       })),
     })
     draftRef.current = nextDraft
     setDraft(nextDraft)
   }, [apiProxyAvailable, apiProxyLocked, showSettings, settings, reusedTaskApiProfileId])
-
-  // 设置打开期间首次保存（例如导出备份）时会询问并写入保存方式，同步到草稿，避免之后提交草稿时被改回
-  useEffect(() => {
-    setDraft((prev) => {
-      if (prev.saveLocationMode === settings.saveLocationMode) return prev
-      const next = { ...prev, saveLocationMode: settings.saveLocationMode }
-      draftRef.current = next
-      return next
-    })
-  }, [settings.saveLocationMode])
 
   useEffect(() => {
     if (showSettings && settingsTabRequest) setActiveTab(settingsTabRequest)
@@ -328,14 +316,11 @@ export default function SettingsModal() {
 
               {activeTab === 'data' && (
                 <DataSettingsTab
-                  draft={draft}
                   options={dataOptions}
                   onOptionsChange={setDataOptions}
                   onReloadSettings={reloadDraftFromStore}
                 />
               )}
-
-              {activeTab === 'skill' && isTauri && <SkillSettingsSection />}
 
               {activeTab === 'about' && <AboutSettingsTab onOpenFontLicenses={() => setShowFontLicenses(true)} />}
             </div>

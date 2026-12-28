@@ -2,7 +2,6 @@ import { useState } from 'react'
 import type { S3SyncConfig, SyncConfig, SyncProtocol, WebDavSyncConfig } from '../../types'
 import { hasActiveDataOperations } from '../../lib/dataOperations'
 import { useSettingsDataTransfer } from '../../lib/dataProgress'
-import { isTauri } from '../../lib/platform'
 import { isPresetConfigOnlyEnabled } from '../../lib/presetConfig'
 import {
   DEFAULT_SYNC_CONCURRENCY,
@@ -237,7 +236,7 @@ export default function SyncSettingsTab({ onBeforeSync, onReloadSettings }: Sync
             <div className="block">
               <div className="mb-1.5 flex items-center gap-1 text-sm text-fg-secondary">
                 <label>{t('syncSettingsTab.endpoint')}</label>
-                {!isTauri && (
+                {(
                   <InfoHint
                     label={t('syncSettingsTab.viewBrowserCorsSetupInstructions')}
                     text={t('syncSettingsTab.forDirectBrowserAccessToS3R2')}
@@ -352,7 +351,7 @@ export default function SyncSettingsTab({ onBeforeSync, onReloadSettings }: Sync
             <div className="block">
               <div className="mb-1.5 flex items-center gap-1 text-sm text-fg-secondary">
                 <label>{t('syncSettingsTab.webdavFolderUrl')}</label>
-                {!isTauri && (
+                {(
                   <InfoHint
                     label={t('syncSettingsTab.viewBrowserWebdavCorsInformation')}
                     text={t('syncSettingsTab.browserAccessToWebdavRequiresCorsPublic')}

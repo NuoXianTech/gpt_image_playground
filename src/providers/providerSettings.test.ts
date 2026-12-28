@@ -25,12 +25,8 @@ import {
   validateApiProfile,
 } from './profileConfig'
 
-const platform = vi.hoisted(() => ({ isTauri: false }))
-vi.mock('../lib/platform', () => platform)
-
 afterEach(() => {
   vi.unstubAllEnvs()
-  platform.isTauri = false
 })
 
 describe('isPristineNewOpenAIProfile', () => {
@@ -139,13 +135,6 @@ describe('normalizeSettings', () => {
   it('only keeps overwriting any task while successful tasks show the retry button', () => {
     expect(normalizeSettings({ retryMode: 'overwriteAll' }).retryMode).toBe('overwriteFailed')
     expect(normalizeSettings({ retryMode: 'overwriteAll', alwaysShowRetryButton: true }).retryMode).toBe('overwriteAll')
-  })
-
-  it('defaults the save location mode to asking and drops invalid values', () => {
-    expect(DEFAULT_SETTINGS.saveLocationMode).toBe('ask')
-    expect(normalizeSettings({}).saveLocationMode).toBe('ask')
-    expect(normalizeSettings({ saveLocationMode: 'bogus' }).saveLocationMode).toBe('ask')
-    expect(normalizeSettings({ saveLocationMode: 'default' }).saveLocationMode).toBe('default')
   })
 
   it('preserves a non-empty profile description and removes an empty one', () => {
@@ -568,15 +557,6 @@ describe('native provider Base64 defaults', () => {
           expect(shouldReturnBase64(profile)).toBe(!baseUrl.includes('example.com'))
         }
       }
-    }
-  })
-
-  it('does not default to Base64 on desktop but preserves explicit choices', () => {
-    platform.isTauri = true
-    for (const baseUrl of ['https://api.x.ai/v1', 'https://ark.cn-beijing.volces.com/api/v3', 'https://ark.ap-southeast.bytepluses.com/api/v3']) {
-      expect(shouldReturnBase64({ baseUrl })).toBe(false)
-      expect(shouldReturnBase64({ baseUrl, responseFormatB64Json: true })).toBe(true)
-      expect(shouldReturnBase64({ baseUrl, responseFormatB64Json: false })).toBe(false)
     }
   })
 })

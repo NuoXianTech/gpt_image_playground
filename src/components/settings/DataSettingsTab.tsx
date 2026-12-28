@@ -1,8 +1,6 @@
 import { useRef } from 'react'
-import type { AppSettings } from '../../types'
 import { hasActiveDataOperations } from '../../lib/dataOperations'
 import { useSettingsDataTransfer } from '../../lib/dataProgress'
-import { isTauri } from '../../lib/platform'
 import { isPresetConfigOnlyEnabled } from '../../lib/presetConfig'
 import { clearData, exportData, importData, useStore } from '../../store'
 import { Checkbox } from '../Checkbox'
@@ -13,7 +11,6 @@ import {
   SETTING_CARD_CLASS,
   SETTING_DANGER_CARD_CLASS,
 } from './settingFields'
-import StorageInfoSection from './StorageInfoSection'
 import { t, useLanguage } from '../../lib/i18n'
 
 export const DEFAULT_DATA_OPTIONS = {
@@ -26,13 +23,12 @@ export const DEFAULT_DATA_OPTIONS = {
 }
 
 interface DataSettingsTabProps {
-  draft: AppSettings
   options: typeof DEFAULT_DATA_OPTIONS
   onOptionsChange: (options: typeof DEFAULT_DATA_OPTIONS) => void
   onReloadSettings: () => void
 }
 
-export default function DataSettingsTab({ draft, options, onOptionsChange, onReloadSettings }: DataSettingsTabProps) {
+export default function DataSettingsTab({ options, onOptionsChange, onReloadSettings }: DataSettingsTabProps) {
   useLanguage()
   const setConfirmDialog = useStore((s) => s.setConfirmDialog)
   const showToast = useStore((s) => s.showToast)
@@ -46,10 +42,6 @@ export default function DataSettingsTab({ draft, options, onOptionsChange, onRel
   const presetConfigOnly = isPresetConfigOnlyEnabled()
 
   const importConfig = !presetConfigOnly && options.importConfig
-
-  const splitBackupDestination = draft.saveLocationMode === 'default'
-    ? t('dataSettingsTab.allPartsAreSavedToTheDefault')
-    : t('dataSettingsTab.chooseOneFolderForAllPartsWhen')
 
   const handleExport = async () => {
     if (options.exportTasks && hasRunningOperations) {
@@ -85,24 +77,18 @@ export default function DataSettingsTab({ draft, options, onOptionsChange, onRel
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
         </svg>
         <div className="text-sm leading-relaxed text-fg-muted">
-          {isTauri
-            ? syncEnabled
-              ? t('dataSettingsTab.configurationsTasksAndGeneratedImagesAreStored')
-              : t('dataSettingsTab.configurationsTasksAndGeneratedImagesAreStored2')
-            : syncEnabled
-              ? t('dataSettingsTab.configurationsTasksAndGeneratedImagesAreStored3')
-              : t('dataSettingsTab.configurationsTasksAndGeneratedImagesAreStored4')}
+          {syncEnabled
+            ? t('dataSettingsTab.configurationsTasksAndGeneratedImagesAreStored3')
+            : t('dataSettingsTab.configurationsTasksAndGeneratedImagesAreStored4')}
         </div>
       </div>
-
-      {isTauri && <StorageInfoSection />}
 
       <div className={`${SETTING_CARD_CLASS} space-y-4`}>
         <div className="flex items-center gap-2 mb-1">
           <ExportIcon className="w-4 h-4 text-fg-body" />
           <h4 className="text-sm font-bold text-fg">{t('dataSettingsTab.exportData')}</h4>
         </div>
-        <p className="text-xs leading-relaxed text-fg-muted">{isTauri ? t('dataSettingsTab.largeBackupsAreSplitIntoPartsDue', { splitBackupDestination }) : t('dataSettingsTab.theBrowserSFileSizeLimitsCan')}</p>
+        <p className="text-xs leading-relaxed text-fg-muted">{t('dataSettingsTab.theBrowserSFileSizeLimitsCan')}</p>
         <div className="flex flex-wrap gap-x-6 gap-y-3">
           <Checkbox
             checked={options.exportConfig}

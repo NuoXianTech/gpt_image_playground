@@ -1,9 +1,9 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 
 import { setLanguage, t } from './i18n'
-import { describeImportLink, getProfileImportBaseUrl, parseImportLink } from './importLink'
+import { describeImportLink, parseImportLink } from './importLink'
 import ImportLinkDiff from '../components/ImportLinkDiff'
 import { createProfileImportUrl } from './profileImportUrl'
 import { BUILT_IN_PROVIDER_IDS, createDefaultOpenAIProfile, DEFAULT_OPENAI_PROFILE_ID } from '../providers/profileConfig'
@@ -38,13 +38,6 @@ describe('parseImportLink', () => {
     expect(params?.get('apiUrl')).toBe('')
     expect(params?.has('apiKey')).toBe(false)
     expect(params?.get('model')).toBe('example/image')
-  })
-
-  it('识别 deep link', () => {
-    expect(parseImportLink('gpt-image-playground://?apiUrl={address}&apiKey={key}&model={model}')?.get('model')).toBe('{model}')
-    expect(parseImportLink('gpt-image-playground://?apiKey=sk-1')).not.toBeNull()
-    expect(parseImportLink('gpt-image-playground://')).toBeNull()
-    expect(parseImportLink('gpt-image-playground://?foo=bar')).toBeNull()
   })
 
   it('普通网址和文本不视为导入链接', () => {
@@ -92,7 +85,7 @@ describe('describeImportLink', () => {
   const allText = (desc: ReturnType<typeof describeImportLink>) => JSON.stringify(desc)
 
   it('新增配置时列出内容，不显示 API Key 明文', () => {
-    const params = parseImportLink('gpt-image-playground://?apiUrl=https://api.example.com/v1&apiKey=sk-secret&model=gpt-image-2&profileName=我的配置')!
+    const params = parseImportLink('https://web.example.com/?apiUrl=https://api.example.com/v1&apiKey=sk-secret&model=gpt-image-2&profileName=我的配置')!
     const desc = describeImportLink(params, current())
     const title = '新增配置「我的配置」'
     expect(desc.summary).toBe('请只导入来源可信的链接。')
@@ -105,7 +98,7 @@ describe('describeImportLink', () => {
   it('localizes the import preview without revealing the key or changing literal values', () => {
     setLanguage('en')
     try {
-      const params = parseImportLink('gpt-image-playground://?apiUrl=https://api.example.com/v1&apiKey=secret-placeholder&model=gpt-image-2&profileName=我的配置')!
+      const params = parseImportLink('https://web.example.com/?apiUrl=https://api.example.com/v1&apiKey=secret-placeholder&model=gpt-image-2&profileName=我的配置')!
       const desc = describeImportLink(params, current())
       const title = 'Add configuration “我的配置”'
 
@@ -420,48 +413,5 @@ describe('describeImportLink', () => {
     const switchDesc = describeImportLink(parseImportLink(settingsLink({ profiles: [defaultProfile] }))!, withCustom)
     expect(switchDesc.summary).toContain('Default')
     expect(switchDesc.summary).not.toContain('默认')
-  })
-})
-
-describe('getProfileImportBaseUrl', () => {
-  const options = { includeApiKey: true, useNewApiAddress: false, useNewApiKey: false, useNewApiModel: false }
-  const profile = { ...createDefaultOpenAIProfile(), name: 'A', apiKey: 'sk-1', description: '配置说明' }
-
-  it('客户端使用配置的网页版地址，网页版使用当前地址', () => {
-    expect(getProfileImportBaseUrl(true, 'http://tauri.localhost/index.html', 'https://web.example.com')).toBe('https://web.example.com/')
-    expect(getProfileImportBaseUrl(false, 'https://my-host.example.com/app/?a=1', 'https://web.example.com')).toBe('https://my-host.example.com/app/?a=1')
-    expect(getProfileImportBaseUrl(false, 'https://my-host.example.com/app/?a=1', '')).toBe('https://my-host.example.com/app/?a=1')
-  })
-
-  it('客户端未配置网页版地址时改用 deep link', () => {
-    expect(getProfileImportBaseUrl(true, 'http://tauri.localhost/', '')).toBe('gpt-image-playground://')
-    const url = createProfileImportUrl(getProfileImportBaseUrl(true, 'http://tauri.localhost/', ''), profile, undefined, options)
-    expect(url.startsWith('gpt-image-playground://?settings=')).toBe(true)
-    expect(parseImportLink(url)).not.toBeNull()
-  })
-
-  it('客户端复制的链接可以被重新识别为导入链接', () => {
-    const url = createProfileImportUrl(getProfileImportBaseUrl(true, 'http://tauri.localhost/', 'https://web.example.com'), profile, undefined, options)
-    expect(url.startsWith('https://web.example.com/?settings=')).toBe(true)
-    expect(parseImportLink(url)).not.toBeNull()
-  })
-})
-
-describe('WEB_APP_URL', () => {
-  afterEach(() => {
-    vi.unstubAllEnvs()
-    vi.resetModules()
-  })
-
-  it('读取 VITE_WEB_APP_URL 并去掉末尾斜杠', async () => {
-    vi.stubEnv('VITE_WEB_APP_URL', ' https://web.example.com/ ')
-    vi.resetModules()
-    expect((await import('./importLink')).WEB_APP_URL).toBe('https://web.example.com')
-  })
-
-  it('未设置时为空', async () => {
-    vi.stubEnv('VITE_WEB_APP_URL', '')
-    vi.resetModules()
-    expect((await import('./importLink')).WEB_APP_URL).toBe('')
   })
 })

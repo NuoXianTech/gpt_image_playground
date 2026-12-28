@@ -14,7 +14,7 @@
 
 **An image generation and editing playground for GPT Image, Gemini (Nano Banana), Grok, and Seedream**
 
-Available as a Web UI and Windows desktop app. Supports OpenAI-compatible, Google, xAI, ByteDance, New API, sub2api, and fal.ai endpoints, plus custom provider configurations for nonstandard APIs.<br>
+Available as a Web UI. Supports OpenAI-compatible, Google, xAI, ByteDance, New API, sub2api, and fal.ai endpoints, plus custom provider configurations for nonstandard APIs.<br>
 Supports text-to-image, reference-image editing, canvas annotations, mask editing, and multi-turn Agent conversations, with images and history stored locally.
 
 <br>
@@ -129,13 +129,13 @@ Supports text-to-image, reference-image editing, canvas annotations, mask editin
 - **Transparent parameters & outputs**: Pick aspect ratios, resolution tiers, or custom dimensions; inspect actual image size, elapsed time, and revised prompts; and highlight differences between requested and returned parameters.
 - **Local gallery & collections**: Stores tasks and images locally with search, filtering, multiple collections, batch download, and backup. Delete individual images from a task or remove failed records cleanly.
 - **Incremental multi-device cloud sync**: Connect S3-compatible storage or WebDAV via [Cloud Sync](#cloud-sync) for content-deduplicated incremental sync of images, tasks, collections, Agent conversations, and optional configurations.
-- **Great on desktop and mobile**: Supports paste, drag-and-drop, marquee selection, and mobile swipe multi-select, with Chinese & English UI (automatically matches your browser or system language, or switch manually in **Settings → Appearance**), themes, fonts, and preference settings. The Windows desktop app adds in-app updates and local AI tool integration.
+- **Great on desktop and mobile**: Supports paste, drag-and-drop, marquee selection, and mobile swipe multi-select, with Chinese & English UI (automatically matches your browser or system language, or switch manually in **Settings → Appearance**), themes, fonts, and preference settings.
 
 ---
 
 ## 🚀 Deployment & Usage
 
-Windows users can install the desktop app directly. The web app can be deployed to Vercel, GitHub Pages, Cloudflare Workers, Docker, or any static file host.
+The web app can be deployed to Vercel, GitHub Pages, Cloudflare Workers, or any static file host.
 
 During deployment, you can set `VITE_DEFAULT_API_URL` to provide **preset configurations**—API profiles pre-populated into the user's profile list in the same format as user-created profiles, so users typically only need to enter an API key.
 
@@ -143,47 +143,10 @@ Preset configurations can also bundle custom providers so users can immediately 
 
 See [Preset Configuration](#preset-config) for the full format and [Environment Variables](#env-vars) for all supported variables.
 
-GitHub Actions workflows in this repository handle the desktop app, Vercel, GitHub Pages, and Docker images independently. You can disable any workflow you do not need under **Actions → Disable workflow**.
-
-<a id="desktop-client"></a>
-<details>
-<summary><strong>🖥️ Option 1: Windows Desktop App</strong></summary>
-
-The desktop app stores data locally without browser storage quota limits. Both the desktop UI and CLI send requests directly to configured API URLs, bypassing browser CORS restrictions.
-
-**Installation**
-
-- Download the installer ending in `_x64-setup.exe` from [Releases](https://github.com/CookSleep/gpt_image_playground/releases/latest).
-- The installer is not code-signed. If Windows SmartScreen appears, click **More info → Run anyway**.
-- Install into a regular user-writable folder (such as `D:\Apps\GPT Image Playground`). Installing to `C:\Program Files` or another administrator-protected folder prevents the app from saving data.
-- Data is saved in `<install-dir>\data` by default and can be changed in **Settings → Data management**.
-
-**AI Tool Integration**
-
-Local AI tools such as Claude Code and Codex can use the desktop app to generate and edit images, read history, and manage configurations.
-
-Check "Add to PATH" during installation, then install the bundled Skill in **Settings → Skill** so AI tools know how to invoke the CLI. Keep the desktop app running while in use; installed Skills update automatically with the app. See the [CLI Reference](src-tauri/resources/skills/en/gpt-image-playground/references/cli.md) for usage details.
-
-**Building from Source**
-
-Requires the Rust and Tauri Windows build environment. See the [Tauri Prerequisites](https://v2.tauri.app/start/prerequisites/).
-
-```bash
-npm install
-npm run tauri:dev
-npm run tauri:build
-```
-
-- Desktop builds read [`src-tauri/.env`](src-tauri/.env) instead of the repository root `.env`; override values in `src-tauri/.env.local`.
-- Desktop-only variable `VITE_WEB_APP_URL`: web app base URL used when copying import links. When unset, `gpt-image-playground://` links are used instead.
-- `tauri:build` requires `TAURI_SIGNING_PRIVATE_KEY` (key contents or file path) and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` to sign update packages.
-- For self-distribution, generate your own signing key with `npx tauri signer generate` and update `plugins.updater.pubkey` and the update endpoint in `src-tauri/tauri.conf.json`.
-- Pushing a `v*` tag builds the desktop app and uploads it to the Release first when `TAURI_SIGNING_PRIVATE_KEY` (and its password) are configured in repository Secrets, then triggers web and Docker deployments after it succeeds. If not configured, the desktop build is skipped and web/Docker deployments run directly.
-
-</details>
+GitHub Actions workflows in this repository handle Vercel and GitHub Pages independently. You can disable any workflow you do not need under **Actions → Disable workflow**.
 
 <details>
-<summary><strong>▲ Option 2: Vercel One-Click Deployment (Recommended for Web)</strong></summary>
+<summary><strong>▲ Option 1: Vercel One-Click Deployment (Recommended for Web)</strong></summary>
 
 **Initial Deployment**
 
@@ -214,7 +177,7 @@ Once configured:
 </details>
 
 <details>
-<summary><strong>🌐 Option 3: GitHub Pages Deployment</strong></summary>
+<summary><strong>🌐 Option 2: GitHub Pages Deployment</strong></summary>
 
 Builds and publishes to GitHub Pages via GitHub Actions.
 
@@ -235,7 +198,7 @@ Configure them in your repository under **Settings → Secrets and variables →
 </details>
 
 <details>
-<summary><strong>☁️ Option 4: Cloudflare Workers Deployment</strong></summary>
+<summary><strong>☁️ Option 3: Cloudflare Workers Deployment</strong></summary>
 
 Deploys the static build output to Cloudflare Workers using the included Wrangler configuration.
 
@@ -254,92 +217,8 @@ npm run deploy:cf
 
 </details>
 
-<a id="docker-deployment"></a>
 <details>
-<summary><strong>🐳 Option 5: Docker Deployment</strong></summary>
-
-Run the official container image on a server or locally.
-
-**Docker CLI**
-
-```bash
-docker run -d -p 8080:80 \
-  -e DEFAULT_API_URL=https://api.openai.com/v1 \
-  ghcr.io/cooksleep/gpt_image_playground:latest
-```
-
-Add `--network host` for host networking, and set `-e PORT=28080` to change the listen port.
-
-**Docker Compose**
-
-```yaml
-services:
-  gpt-image-playground:
-    image: ghcr.io/cooksleep/gpt_image_playground:latest
-    environment:
-      - DEFAULT_API_URL=https://api.openai.com/v1
-    ports:
-      - "8080:80"
-    restart: unless-stopped
-```
-
-**Mounting a Configuration File**
-
-When `DEFAULT_API_URL` points to a path inside the container, mount the host JSON file as a volume:
-
-```bash
-docker run -d -p 8080:80 \
-  -v ./gpt-image-config.json:/config/gpt-image-config.json:ro \
-  -e DEFAULT_API_URL=/config/gpt-image-config.json \
-  ghcr.io/cooksleep/gpt_image_playground:latest
-```
-
-**Docker-Specific Variables**
-
-| Variable | Description |
-|------|------|
-| `ENABLE_API_PROXY=true` | Enables Nginx same-origin proxying: requests to `/api-proxy/{path}` are forwarded to `API_PROXY_URL` |
-| `API_PROXY_URL` | Full upstream API base URL to forward to (does not append `/v1` automatically) |
-| `LOCK_API_PROXY=true` | Forces the proxy on so users cannot disable it; requires `ENABLE_API_PROXY=true` |
-| `HOST` / `PORT` | Nginx listen address and port (default `0.0.0.0:80`) |
-
-> The legacy `API_URL` variable has been split into `DEFAULT_API_URL` and `API_PROXY_URL`. Existing setups using `API_URL` remain compatible on startup without immediate changes.
-
-**CORS Proxy for Docker Deployments (Optional)**
-
-If a Docker-hosted web deployment hits browser CORS restrictions, enable the built-in Nginx proxy:
-
-- Set `ENABLE_API_PROXY=true` and set `API_PROXY_URL` to the full upstream API base URL. For OpenAI-compatible APIs, include the version prefix such as `https://api.example.com/v1`; for New API, use the site base URL.
-- Recreate the container with the updated variables, then enable **API proxy** in **Settings → API configuration**. Requests are forwarded as `http://localhost:8080/api-proxy/... -> API_PROXY_URL/...`.
-
-Synchronous custom providers forward both GET and POST requests along their mapped paths, including custom model-list endpoints. Asynchronous custom providers still connect directly to the upstream host.
-
-> Enabling the API proxy allows anyone who can reach your server to proxy requests to the target API. Only enable it behind access control (such as an IP allowlist) or on a local network.
-
-**Hiding the Upstream API URL (Optional)**
-
-Enable both `ENABLE_API_PROXY` and `LOCK_API_PROXY` so the real URL only lives in `API_PROXY_URL`:
-
-- OpenAI-compatible APIs: leave `DEFAULT_API_URL` empty or set a placeholder URL (such as `https://proxy`).
-- Custom providers: leave `baseUrl` empty in the preset JSON and set `apiProxy: true` (synchronous providers only).
-
-```bash
-docker run -d -p 8080:80 \
-  -e DEFAULT_API_URL= \
-  -e API_PROXY_URL=https://real-api.example.com/v1 \
-  -e ENABLE_API_PROXY=true \
-  -e LOCK_API_PROXY=true \
-  ghcr.io/cooksleep/gpt_image_playground:latest
-```
-
-**Updating**
-
-When tracking `latest`, pull the updated image and recreate the container (for example `docker compose pull && docker compose up -d`). Use version tags (such as `0.2.x`) to pin a specific release.
-
-</details>
-
-<details>
-<summary><strong>💻 Option 6: Local Development & Static Build</strong></summary>
+<summary><strong>💻 Option 4: Local Development & Static Build</strong></summary>
 
 **1. Environment Variables (Optional)**
 
@@ -396,19 +275,17 @@ Output is written to `dist/` and can be hosted on any static file server (such a
 The following variables apply to all deployment methods:
 
 - Build-time variables must be set before building.
-- Docker uses the same variable names without the `VITE_` prefix and reads them at container startup.
-- Docker-only and desktop-only variables are documented in their respective deployment sections above.
 
-| Build-Time Variable | Docker Variable | Description |
-|------|------|------|
-| `VITE_DEFAULT_API_URL` | `DEFAULT_API_URL` | Preset configuration; see below |
-| `VITE_LOCK_PRESET_CONFIG_PARAMS=true` | `LOCK_PRESET_CONFIG_PARAMS=true` | Locks all parameters in preset profiles except API key and prevents editing custom providers bundled with presets; referenced providers can only be deleted after being unreferenced |
-| `VITE_PREVENT_PRESET_CONFIG_DELETION=true` | `PREVENT_PRESET_CONFIG_DELETION=true` | Prevents deleting preset profiles and custom providers bundled with presets without locking their parameters; regular profiles are unaffected |
-| `VITE_SHOW_PRESET_CONFIG_ONLY=true` | `SHOW_PRESET_CONFIG_ONLY=true` | Restricts users to current preset profiles only—disables creating, duplicating, deleting, or reordering profiles, switching providers, and managing custom providers. Parameters remain editable unless locked, and API key is always editable |
-| `VITE_SHOW_CONFIG_CHANGE_DIALOG=false` | `SHOW_CONFIG_CHANGE_DIALOG=false` | Skips the confirmation dialog when importing configurations via links (enabled by default; identical existing configurations never show a dialog) |
-| `VITE_DEFAULT_UI_FONT` | `DEFAULT_UI_FONT` | Default interface font: `builtin` (default), `system`, or the name of a locally installed font |
-| `VITE_DEFAULT_MONO_FONT` | `DEFAULT_MONO_FONT` | Default code font; accepts the same values as `VITE_DEFAULT_UI_FONT` |
-| `VITE_BUILTIN_FONT_SOURCE` | `BUILTIN_FONT_SOURCE` | Built-in font source: `cdn` (default, public CDN) or `local` (files in [`fonts/`](fonts)) |
+| Build-Time Variable | Description |
+|------|------|
+| `VITE_DEFAULT_API_URL` | Preset configuration; see below |
+| `VITE_LOCK_PRESET_CONFIG_PARAMS=true` | Locks all parameters in preset profiles except API key and prevents editing custom providers bundled with presets; referenced providers can only be deleted after being unreferenced |
+| `VITE_PREVENT_PRESET_CONFIG_DELETION=true` | Prevents deleting preset profiles and custom providers bundled with presets without locking their parameters; regular profiles are unaffected |
+| `VITE_SHOW_PRESET_CONFIG_ONLY=true` | Restricts users to current preset profiles only—disables creating, duplicating, deleting, or reordering profiles, switching providers, and managing custom providers. Parameters remain editable unless locked, and API key is always editable |
+| `VITE_SHOW_CONFIG_CHANGE_DIALOG=false` | Skips the confirmation dialog when importing configurations via links (enabled by default; identical existing configurations never show a dialog) |
+| `VITE_DEFAULT_UI_FONT` | Default interface font: `builtin` (default), `system`, or the name of a locally installed font |
+| `VITE_DEFAULT_MONO_FONT` | Default code font; accepts the same values as `VITE_DEFAULT_UI_FONT` |
+| `VITE_BUILTIN_FONT_SOURCE` | Built-in font source: `cdn` (default, public CDN) or `local` (files in [`fonts/`](fonts)) |
 
 > The legacy `VITE_SHOW_DEFAULT_CONFIG_ONLY` / `SHOW_DEFAULT_CONFIG_ONLY` variables are still supported as aliases for `SHOW_PRESET_CONFIG_ONLY`.
 
@@ -443,7 +320,7 @@ Append query parameters to prefill key, model, and other fields. Supported param
 
 To preconfigure multiple profiles, custom providers, or Agent settings, write JSON in the format below and supply it via any of these methods:
 
-- **Local or repository file (recommended)**: path relative to the project root, such as `./gpt-image-config.example.json`. In Docker, specify the path inside the container and mount the host file.
+- **Local or repository file (recommended)**: path relative to the project root, such as `./gpt-image-config.example.json`.
 - **Remote file**: an HTTP/HTTPS URL ending in `.json`. Only the build or deployment server needs access (intranet URLs are fine); end-user browsers do not fetch it.
 - **Import link**: configure a profile in the [Vercel Live Demo](https://gpt-image-playground.cooksleep.dev) or [GitHub Pages Live Demo](https://cooksleep.github.io/gpt_image_playground) and copy its import URL (with **New API variables** unchecked). The link includes only the active profile and its associated custom provider.
 
@@ -475,7 +352,7 @@ Top-level fields:
 Fields for each item in `profiles`:
 
 | Field | Required | Description |
-|------|------|------|
+|------|------|
 | `id` | For in-place updates | Profile identifier; see notes below. |
 | `isDefault` | No | Set `true` on one profile when providing multiple presets so new users select it automatically. Omit for a single profile. |
 | `description` | No | Profile description (supports Markdown), shown in the info card below **Current configuration**. |
@@ -621,7 +498,7 @@ Use the built-in `"new-api"` provider for New API channels so a single profile c
 
 Connect nonstandard image generation APIs, including both synchronous requests and asynchronous task polling. Each model can define which parameters are enabled or required—as well as allowed values and ranges—based on output format, reference image count, or other selected parameters. You can have an LLM generate the configuration from third-party API documentation in two ways:
 
-- **As a user in the web or desktop app**: Open **Settings → API configuration → Provider type → Create custom provider**, click **Copy generation prompt**, and send the prompt along with the API docs to an LLM. Copy the returned JSON, then click **Paste and import** back in the app.
+- **As a user in the web app**: Open **Settings → API configuration → Provider type → Create custom provider**, click **Copy generation prompt**, and send the prompt along with the API docs to an LLM. Copy the returned JSON, then click **Paste and import** back in the app.
 - **As a deployer bundling preset providers**: Send the [prompt in the documentation](docs/custom-provider-llm-prompt.en.md) along with the API docs to an LLM to produce a full configuration JSON, then deploy it as described in [Preset Configuration](#preset-config).
 
 For the full schema, field reference, parameter examples, and copy-ready LLM prompt, see the [Custom Provider Configuration Guide](docs/custom-provider-llm-prompt.en.md).
@@ -640,7 +517,7 @@ Configure your own S3-compatible storage or WebDAV server in **Settings → Clou
 - **Configurable triggers & scope**: Toggle **Include configurations** (API keys and preferences; off by default) and **Include tasks and images** (matches the scope of **Settings → Data management**) independently, and tune transfer concurrency (1–16, default 4). Sync is manual by default and can optionally run on startup via **Sync automatically at startup**. A high-priority progress dialog is shown during sync with cancel support.
 - **Web CORS notes**:
   - Connecting directly from the web app to S3-compatible storage requires configuring CORS on the bucket to allow `GET`, `PUT`, `HEAD`, and `DELETE` methods as well as `Authorization`, `Content-Type`, `x-amz-date`, and `x-amz-content-sha256` headers (or `*`).
-  - Public WebDAV services such as Nutstore typically block cross-origin browser requests. Use the Windows desktop app for direct WebDAV access, put a self-hosted WebDAV server behind a same-origin reverse proxy, or use S3-compatible storage instead.
+  - Public WebDAV services such as Nutstore typically block cross-origin browser requests. Put a self-hosted WebDAV server behind a same-origin reverse proxy, or use S3-compatible storage instead.
 
 ---
 
@@ -650,7 +527,7 @@ Configure your own S3-compatible storage or WebDAV server in **Settings → Clou
 A single built-in provider profile can be shared via URL query parameters. For custom providers, multiple profiles, or rich fields such as profile descriptions, use `?settings=<JSON>`.
 
 | Parameter | Description | Example |
-|------|------|------|
+|------|------|
 | `profileId` | Target profile ID; updates an existing profile with the same ID in place | `?profileId=my-service` |
 | `provider` | Built-in provider ID: `openai`, `google`, `xai`, `bytedance`, `new-api`, `sb2api-async`, or `fal` (default `openai`) | `?provider=new-api` |
 | `showInModelList` | Show this profile and its models in the input model list (default `false`) | `?showInModelList=true` |
@@ -672,7 +549,6 @@ A single built-in provider profile can be shared via URL query parameters. For c
 
 When hand-crafted links omit parameters, updating an existing profile preserves its current values (if switching providers, unspecified connection settings adopt the target provider's defaults), while creating a new profile uses deployment or app defaults. Links copied from the app include only parameters applicable to that provider. Passing empty values such as `reasoningEffort=`, `svgModel=`, `svgReasoningEffort=`, or `responseFormatB64Json=` resets those fields to default.
 
-In the desktop app, copying an import link and switching back to the app prompts you to import it automatically.
 
 Integration examples (New API chat UI):
 
@@ -701,7 +577,7 @@ https://cooksleep.github.io/gpt_image_playground?provider=new-api&apiUrl={addres
 | `content` | Required, Markdown body. |
 | `note` | Optional, secondary plain-text note below the body. |
 | `when` | Optional, display condition (always shown when omitted). |
-| `action` | Optional, primary button `{ "label": "Download desktop app", "url": "https://..." }`. |
+| `action` | Optional, primary button `{ "label": "Read more", "url": "https://..." }`. |
 | `media` | Optional, top media `{ "type": "html" \| "image", "src": "announcements/xxx.html", "aspectRatio": "16/9" }`. |
 | `locales` | Optional, per-language overrides keyed by language code (e.g. `"en"`, `"zh-CN"`), supporting `title`, `content`, `note`, `actionLabel`, and `mediaSrc`; read status is shared across languages by `id`. |
 
@@ -715,7 +591,7 @@ https://cooksleep.github.io/gpt_image_playground?provider=new-api&apiUrl={addres
 
 | Variable | Values |
 |------|------|
-| `platform` | `"web"` or `"client"` |
+| `platform` | `"web"` |
 | `os` | `"windows"`, `"macos"`, `"linux"`, `"android"`, `"ios"`, or `"other"` |
 | `language` | Current app UI language, `"zh-CN"` or `"en"` |
 | `version` | Current app version, e.g. `{ "gte": "0.8.0" }` |

@@ -2,7 +2,7 @@ import { DEFAULT_STREAM_PARTIAL_IMAGES, type ApiProfile, type AppSettings, type 
 import { DEFAULT_API_TIMEOUT } from './profileConfig'
 import { blobToDataUrl, IMAGE_MIME_BY_EXTENSION } from '../lib/dataUrl'
 import { DEFAULT_SVG_MODEL, getImageGenerationModel, getProviderOutputFormat, isVectorOrAnimatedFormat, prepareImageRequest, supportsImageMarkup, usesNativeGeminiApi } from '../domain/image'
-import { apiFetch, isTauri } from '../lib/platform'
+import { apiFetch } from '../lib/platform'
 import { prependCodexCliSizePrompt } from '../lib/size'
 import { composeMarkupDataUrl, toApiInputImageDataUrl } from '../lib/canvasImage'
 import { isRecord } from '../lib/isRecord'
@@ -267,7 +267,6 @@ export async function collectGeneratedImages<T extends { value: string; url?: st
         let reason = cause instanceof Error ? cause.message : String(cause)
         if (cause instanceof TypeError) {
           if (typeof navigator !== 'undefined' && navigator.onLine === false) reason = '图片链接下载失败（网络不可用）。'
-          else if (isTauri) reason = '图片链接下载失败（可能因链接过期或网络异常）。'
           else reason = '图片链接下载失败（可能因跨域限制、链接过期或网络异常）。'
         }
         remoteOutputs.push({

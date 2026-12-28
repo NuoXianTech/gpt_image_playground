@@ -4,7 +4,6 @@ import { formatBackgroundLabel } from '../../lib/paramDisplay'
 import type { ApiProfile, BatchPromptMode, TaskParams } from '../../types'
 import { stopBatchPrompts, useStore } from '../../store'
 import { DEFAULT_BATCH_PROMPT_CONCURRENCY } from '../../lib/batchPrompts'
-import { isTauri } from '../../lib/platform'
 import { getImageParameterPatch, supportsResponsesApi, type resolveImageSpec } from '../../domain/image'
 import type { ApiProfileModelGroup } from '../../providers/profileConfig'
 import { useTooltip } from '../../hooks/useTooltip'
@@ -554,9 +553,7 @@ export default function InputParamsPanel({
                     min={1}
                     disabled={Boolean(batchProgress)}
                     getWarning={(next) => next > DEFAULT_BATCH_PROMPT_CONCURRENCY
-                      ? (isTauri
-                        ? t('inputParamsPanel.moreThanParallelRequestsMaySlowDown', { value: DEFAULT_BATCH_PROMPT_CONCURRENCY })
-                        : t('inputParamsPanel.moreThanParallelRequestsMaySlowDown2', { value: DEFAULT_BATCH_PROMPT_CONCURRENCY }))
+                      ? (t('inputParamsPanel.moreThanParallelRequestsMaySlowDown2', { value: DEFAULT_BATCH_PROMPT_CONCURRENCY }))
                       : undefined}
                     onCommit={(value) => onBatchChange({ batchPromptConcurrency: value })}
                     className={`input-field w-28 px-3 py-1.5 text-xs transition-all duration-200 ${
@@ -567,7 +564,7 @@ export default function InputParamsPanel({
               )}
               {batchMode === 'concurrent' && !batchConcurrencyLimited && (
                 <p className="rounded-lg bg-amber-500/[0.1] px-2.5 py-2 text-[11px] leading-relaxed text-amber-700 dark:bg-amber-500/[0.14] dark:text-amber-400/90">
-                  {isTauri ? t('inputParamsPanel.unlimitedConcurrencyWarningDesktop') : t('inputParamsPanel.unlimitedConcurrencyWarningWeb')}
+                  {t('inputParamsPanel.unlimitedConcurrencyWarningWeb')}
                 </p>
               )}
               <p className="text-[11px] leading-relaxed text-fg-faint">

@@ -1,7 +1,4 @@
-import { createElement, useEffect } from 'react'
-import { getCurrentWindow } from '@tauri-apps/api/window'
-import { readText } from '@tauri-apps/plugin-clipboard-manager'
-import { getCurrent, onOpenUrl } from '@tauri-apps/plugin-deep-link'
+import { createElement } from 'react'
 import type { AppSettings } from '../types'
 import { restoreExplicitPresetConfig, useStore } from '../store'
 import { normalizeSettings } from '../store/settingsSchema'
@@ -9,7 +6,6 @@ import { describeImportLink, handledImportLinks, parseImportLink } from '../lib/
 import { t } from '../lib/i18n'
 import { getApiProfileDisplayName } from '../lib/profileDisplay'
 import { translateSettingsMessage } from '../lib/settingsMessages'
-import { isTauri } from '../lib/platform'
 import { readRuntimeEnv } from '../lib/runtimeEnv'
 import { buildSettingsFromUrlParams, getExplicitUrlSettingsIds } from '../lib/urlSettings'
 import ImportLinkDiff from '../components/ImportLinkDiff'
@@ -27,8 +23,6 @@ export async function applyUrlSettings(baseSettings: Partial<AppSettings>, searc
 }
 
 let promptQueue = Promise.resolve()
-// 冷启动的 deep link 只读取一次，StrictMode 下 effect 会执行两次
-let launchLinkChecked = false
 
 /** 等待没有其他对话框且设置弹窗已关闭；设置弹窗中的草稿会在保存时覆盖导入结果 */
 function waitIdle() {
@@ -48,7 +42,7 @@ function waitIdle() {
 
 /**
  * 提示导入链接中的配置。input 为链接文本，或网页版启动时已从地址栏取出的参数。
- * opened 表示用户主动打开的链接（deep link 或网页链接）；剪贴板中的同一条链接本次运行只处理一次
+ * opened 表示用户主动打开的网页链接；同一条链接本次运行只处理一次
  */
 export function promptImportLink(input: string | URLSearchParams, opened = false) {
   const link = typeof input === 'string' ? input.trim() : ''
@@ -106,32 +100,4 @@ export function promptImportLink(input: string | URLSearchParams, opened = false
   }).catch((err) => {
     useStore.getState().showToast(err instanceof Error ? translateSettingsMessage(err.message) : t('importLinks.couldNotImportConfiguration'), 'error')
   })
-}
-
-/** 客户端中识别剪贴板和 deep link 里的导入链接；ready 表示启动时的预置配置已写入 */
-export function useImportLinks(ready: boolean) {
-  useEffect(() => {
-    if (!isTauri || !ready) return
-
-    // 剪贴板为空或不是文本时 readText 会报错，属于正常情况，直接忽略
-    const checkClipboard = () => void readText().then((text) => promptImportLink(text), () => {})
-    const unlisteners = [
-      getCurrentWindow().onFocusChanged(({ payload: focused }) => {
-        if (focused) checkClipboard()
-      }),
-      onOpenUrl((urls) => urls.forEach((url) => promptImportLink(url, true))),
-    ]
-    // 通过 deep link 启动时，链接在前端监听之前就已到达，需主动读取一次
-    if (!launchLinkChecked) {
-      launchLinkChecked = true
-      getCurrent()
-        .then((urls) => urls?.forEach((url) => promptImportLink(url, true)))
-        .catch((err) => console.warn('读取启动链接失败：', err))
-    }
-    checkClipboard()
-
-    return () => {
-      for (const unlisten of unlisteners) void unlisten.then((fn) => fn())
-    }
-  }, [ready])
 }

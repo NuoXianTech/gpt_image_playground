@@ -62,7 +62,7 @@ const messages = new Map([
   ['图片尺寸无效', () => t('runtimeErrors.invalidImageDimensions')],
   ['同步路径不能为空', () => t('syncStorage.emptyPath')],
   ['无法连接到同步服务器。', () => t('syncStorage.couldNotConnectToSyncServer')],
-  ['无法连接到 WebDAV 服务器，可能是地址不可达或服务器未配置浏览器跨域（CORS）。公有网盘的 WebDAV 通常不支持网页端直连，建议使用桌面客户端、同域反向代理或改用 S3 兼容存储。', () => t('syncStorage.webDavConnectFailed')],
+  ['无法连接到 WebDAV 服务器，可能是地址不可达或服务器未配置浏览器跨域（CORS）。公有网盘的 WebDAV 通常不支持网页端直连，建议使用同域反向代理或改用 S3 兼容存储。', () => t('syncStorage.webDavConnectFailed')],
   ['无法连接到 S3 服务器，可能是端点地址不可达，或存储桶尚未配置允许当前站点的跨域（CORS）规则。', () => t('syncStorage.s3ConnectFailed')],
   ['网络请求失败。', () => t('syncStorage.networkRequestFailed')],
   ['解析 S3 目录列表失败，服务器返回了无效的 XML。', () => t('syncStorage.invalidS3Xml')],
@@ -145,24 +145,6 @@ const appendedHints = new Map([
   ['提示：请求等待较长时间后被断开，通常是反向代理或网关的超时限制，而非接口本身报错。可检查代理超时设置，或降低图片尺寸/质量后重试。', () => t('appMessages.theConnectionDroppedAfterALongWait')],
 ])
 
-// 客户端 Rust 侧（src-tauri/src/http.rs）返回的中文网络连接错误
-const tauriNetworkReasons = new Map([
-  ['代理服务器要求身份验证，请检查代理地址中的用户名和密码', () => t('appMessages.tauriProxyAuthRequired')],
-  ['代理服务器未能连接到目标地址', () => t('appMessages.tauriProxyTunnelFailed')],
-  ['无法连接代理服务器，请检查代理地址和端口是否正确、代理软件是否已启动', () => t('appMessages.tauriProxyUnreachable')],
-  ['连接超时，服务器长时间没有响应', () => t('appMessages.tauriConnectionTimedOut')],
-  ['无法解析域名，请检查 API 地址是否正确', () => t('appMessages.tauriDnsError')],
-  ['连接被拒绝，请检查 API 地址和端口是否正确、服务是否已启动', () => t('appMessages.tauriConnectionRefused')],
-  ['连接被服务器重置', () => t('appMessages.tauriConnectionReset')],
-  ['服务器未返回响应就关闭了连接', () => t('appMessages.tauriConnectionClosedWithoutResponse')],
-  ['TLS 握手失败，请检查服务器证书', () => t('appMessages.tauriTlsHandshakeFailed')],
-  ['重定向次数过多', () => t('appMessages.tauriTooManyRedirects')],
-  ['无法连接到服务器', () => t('appMessages.tauriCouldNotConnect')],
-  ['读取响应时连接中断', () => t('appMessages.tauriResponseReadInterrupted')],
-])
-
-const tauriNetworkPattern = /^([^。\n（]+)。?(?:（(?:错误码 (\d+)|([\s\S]+))）)?$/
-
 const payloadLabels = new Map([
   ['图像输入有效负载总大小', () => t('runtimeErrors.imageInputPayloadSize')],
   ['遮罩主图文件', () => t('runtimeErrors.maskBaseImageFile')],
@@ -210,7 +192,6 @@ const patterns: Array<[RegExp, (match: RegExpMatchArray) => string]> = [
   [/^(.+) 没有返回可识别的图片数据，请查看原始响应内容确认实际返回的数据结构。如果当前接口与 fal\.ai 格式不兼容，建议创建并使用「自定义服务商」配置。$/, (match) => t('runtimeErrors.falCustomBaseUrlNoRecognizableImages', { host: match[1] })],
   [/^找不到服务商：(.+)$/, (match) => t('runtimeErrors.providerNotFound', { providerId: match[1] })],
   [/^(.+) 不支持异步任务恢复$/, (match) => t('runtimeErrors.providerDoesNotSupportAsyncRecovery', { provider: providerLabels.get(match[1])?.() ?? match[1] })],
-  [/^服务器返回了不支持的状态码 (\d+)$/, (match) => t('appMessages.tauriUnsupportedStatusCode', { statusCode: match[1] })],
   [/^同步路径包含非法片段：(.+)$/, (match) => t('syncStorage.invalidPathSegment', { segment: match[1] })],
 ]
 
@@ -222,20 +203,7 @@ const validationPrefixes = new Map([
   ['无法继续恢复任务：', () => t('appMessages.couldNotResumeTaskPrefix')],
 ])
 
-const networkHintPattern = /^提示：请求立即失败，可能原因：\n· API 服务器不可达或地址有误，请检查 API URL 是否正确、服务是否正常运行(?:\n· API 不支持 (Responses API|Image API))?(\n· 接口不支持浏览器跨域请求，可使用 Docker 部署版或本地运行版并配置 API 代理解决)?$/
-
-function translateTauriNetworkError(message: string): string | null {
-  const match = message.match(tauriNetworkPattern)
-  if (!match) return null
-  const translate = tauriNetworkReasons.get(match[1])
-  if (!translate) return null
-  const suffix = match[2]
-    ? t('appMessages.tauriErrorCodeSuffix', { code: match[2] })
-    : match[3]
-      ? t('appMessages.tauriErrorDetailSuffix', { detail: match[3] })
-      : ''
-  return translate() + suffix
-}
+const networkHintPattern = /^提示：请求立即失败，可能原因：\n· API 服务器不可达或地址有误，请检查 API URL 是否正确、服务是否正常运行(?:\n· API 不支持 (Responses API|Image API))?(\n· 接口不支持浏览器跨域请求，可配置同域反向代理或在本地运行时配置 API 代理解决)?$/
 
 export function translateAppMessage(message: string): string {
   const exact = messages.get(message) ?? (message.endsWith('。') ? messages.get(message.slice(0, -1)) : undefined)
@@ -279,9 +247,6 @@ export function translateAppMessage(message: string): string {
   for (const [zh, translate] of validationPrefixes) {
     if (message.startsWith(zh)) return translate() + translateImageMessage(translateAppMessage(message.slice(zh.length)))
   }
-
-  const tauriError = translateTauriNetworkError(message)
-  if (tauriError) return tauriError
 
   for (const [pattern, format] of patterns) {
     const match = message.match(pattern)

@@ -4,7 +4,6 @@ import { detectOs, filterAnnouncements, localizeAnnouncement, parseAnnouncements
 import { getAppBase } from '../lib/appBase'
 import { getLanguage, useLanguage } from '../lib/i18n'
 import { readLocal, writeLocal } from '../lib/localRecord'
-import { isTauri } from '../lib/platform'
 import { countSuccessfulOutputImages, isAgentTask, useStore } from '../store'
 
 const DISMISSED_KEY = 'dismissed-announcements'
@@ -15,14 +14,14 @@ function getContext(): AnnouncementContext {
   const nav = navigator as Navigator & { userAgentData?: { platform?: string }; standalone?: boolean }
   const tasks = useStore.getState().tasks
   return {
-    platform: isTauri ? 'client' : 'web',
+    platform: 'web',
     os: detectOs(nav.userAgent, nav.userAgentData?.platform, nav.maxTouchPoints),
     language: getLanguage(),
     version: __APP_VERSION__,
     // 与赞助提示同一口径，直接用已加载到内存的任务列表计算
     imageCount: countSuccessfulOutputImages(tasks),
     taskCount: tasks.filter((task) => !isAgentTask(task)).length,
-    standalone: !isTauri && (window.matchMedia('(display-mode: standalone)').matches || nav.standalone === true),
+    standalone: (window.matchMedia('(display-mode: standalone)').matches || nav.standalone === true),
     now: new Date().toISOString(),
   }
 }

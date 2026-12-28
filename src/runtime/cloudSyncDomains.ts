@@ -10,12 +10,11 @@ import { isEmptyAgentConversation, normalizeAgentConversations } from '../lib/ag
 import { getPersistableAgentConversations } from '../lib/agentResponseState'
 import { updateDataProgress } from '../lib/dataProgress'
 import { getAllAgentConversations, getAllImageIds, getAllTasks, putImage } from '../lib/db'
-import { getExistingImageIds, payloadToDataUrl } from '../lib/dbTauri'
+import { payloadToDataUrl } from '../lib/dataUrl'
 import { readLocalImageBytes } from '../lib/exportImages'
 import { cacheImage } from '../lib/imageCache'
 import { t } from '../lib/i18n'
 import { collectReferencedImageIds } from '../lib/imageReferences'
-import { isTauri } from '../lib/platform'
 import {
   getPresetConfig,
   getPresetProfileIds,
@@ -219,10 +218,7 @@ export async function reconcileTaskDomainAndImages({
     Object.values(convRes.outbound).map((r) => r.value).filter((v): v is AgentConversation => Boolean(v)),
   )
   const allMergedReferencedIds = collectReferencedImageIds(mergedTasksList, mergedAgentConversations)
-  const allReferencedList = Array.from(new Set([...outboundReferencedImageIds, ...allMergedReferencedIds]))
-  const localImageIds = isTauri
-    ? await getExistingImageIds(allReferencedList)
-    : new Set(await getAllImageIds())
+  const localImageIds = new Set(await getAllImageIds())
 
   const imageSourceUrlsPatch: Record<string, string> = {}
   for (const id of allMergedReferencedIds) {

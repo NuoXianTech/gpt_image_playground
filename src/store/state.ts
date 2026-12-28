@@ -25,12 +25,10 @@ import { getReferencedImageIds } from '../lib/imageReferences'
 import { DEFAULT_FAVORITE_COLLECTION_ID, createDefaultFavoriteCollection, ensureDefaultFavoriteCollection, normalizeFavoriteCollections, resolveDefaultFavoriteCollectionId } from '../lib/favoriteState'
 import { type PersistedAppState, createPersistedState, migratePersistedState, normalizePersistedState } from '../lib/persistedState'
 import { getGeneratedImageCount } from '../lib/taskState'
-import { isTauri } from '../lib/platform'
 import { getApiProfileDisplayName } from '../lib/profileDisplay'
 import { isPlainRecord } from '../lib/isRecord'
 import { getLanguage, readSavedLanguageMode, setLanguageMode, t, translateMessage } from '../lib/i18n'
 import { useSettingsDataTransfer } from '../lib/dataProgress'
-import { tauriStorage } from '../lib/tauriStorage'
 import { createPrivacyModeState, isPrivacyHiddenConversation, restorePrivacyInputState, type PrivacyModeState } from '../lib/privacyMode'
 
 export const SUPPORT_PROMPT_IMAGE_THRESHOLD = 50
@@ -67,7 +65,7 @@ function getToastMessage(message: string, type: ToastType): string {
   return type === 'error' ? getErrorToastMessage(message) : message
 }
 
-export type SettingsTab = 'general' | 'appearance' | 'agent' | 'skill' | 'api' | 'sync' | 'data' | 'about'
+export type SettingsTab = 'general' | 'appearance' | 'agent' | 'api' | 'sync' | 'data' | 'about'
 
 let uid = 0
 
@@ -1105,8 +1103,8 @@ export const useStore = create<AppState>()(
     }),
     {
       name: PERSIST_STORAGE_KEY,
-      // 网页版通过包装的 localStorage 在跨标签页同步时抑制回写；客户端改用预加载到内存的 SQLite kv
-      storage: createJSONStorage(() => isTauri ? tauriStorage : webLocalStorage),
+
+      storage: createJSONStorage(() => webLocalStorage),
       version: 3,
       migrate: migratePersistedState,
       partialize: getPersistedState,
@@ -1115,7 +1113,7 @@ export const useStore = create<AppState>()(
   ),
 )
 
-if (!isTauri && typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
   window.addEventListener('storage', (event) => {
     if (event.key !== PERSIST_STORAGE_KEY || typeof event.newValue !== 'string') return
     try {

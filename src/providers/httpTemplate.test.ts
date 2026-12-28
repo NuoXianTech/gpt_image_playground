@@ -154,7 +154,7 @@ describe('pollCustomTaskResult', () => {
     expect(cancel).toHaveBeenCalledTimes(1)
   })
 
-  it.each([new TypeError('Failed to fetch'), new platform.FetchConnectError('服务不可达')])(
+  it.each([new TypeError('Failed to fetch')])(
     '网络中断后重试（%s）', async (err) => {
       vi.useFakeTimers()
       vi.spyOn(platform, 'apiFetch').mockRejectedValueOnce(err).mockResolvedValueOnce(Response.json(completed))

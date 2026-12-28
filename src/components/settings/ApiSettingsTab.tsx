@@ -4,7 +4,6 @@ import { REASONING_EFFORT_VALUES } from '../../types'
 import { DEFAULT_SVG_MODEL, getImageModelFamily, isGeminiTextModel, isGptImage26PlusModel, partitionSupportedModels, usesNativeGeminiTextApi } from '../../domain/image'
 import { normalizeStreamPartialImages } from '../../lib/defaultApiUrl'
 import { getProfileModelListCheckRole } from '../../lib/modelSupportHelpers'
-import { isTauri } from '../../lib/platform'
 import { getPresetProfileDescription, isPresetConfigOnlyEnabled, isPresetProviderDeletionPrevented, isPresetProviderLocked } from '../../lib/presetConfig'
 import { getApiProfileDisplayName } from '../../lib/profileDisplay'
 import { getApiProviderDisplayLabel } from '../../lib/providerDisplay'
@@ -73,7 +72,7 @@ export default function ApiSettingsTab({
   // 只有 GPT Image 2.6 及以上通过外部文本模型编写 SVG，才需要填写编写 SVG 的文本模型
   const showSvgModel = !activeProfile.codexCli && (configuredModels.some(isGptImage26PlusModel)
     || isResponsesProfile && isGptImage26PlusModel(activeProfile.imageGenerationModel || DEFAULT_IMAGES_MODEL))
-  const removalLocation = isTauri ? t('apiSettingsTab.locally') : t('apiSettingsTab.inTheBrowser')
+  const removalLocation = t('apiSettingsTab.inTheBrowser')
   const modelFieldLabel = isResponsesProfile && activeProfile.provider !== 'new-api' ? t('apiSettingsTab.textModelId') : t('common.modelId')
 
   const defaultProviderOrder = [...builtinAdapters.keys(), ...draft.customProviders.map((p) => p.id)]
@@ -627,7 +626,7 @@ export default function ApiSettingsTab({
           description={(
             <Trans
               i18n={i18n}
-              i18nKey={isTauri ? 'apiSettingsTab.base64DescriptionDesktop' : 'apiSettingsTab.base64DescriptionWeb'}
+              i18nKey={'apiSettingsTab.base64DescriptionWeb'}
               components={{ code: inlineCode }}
             />
           )}

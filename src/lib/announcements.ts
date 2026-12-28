@@ -37,7 +37,7 @@ export type AnnouncementOs = 'windows' | 'macos' | 'linux' | 'android' | 'ios' |
 
 /** 条件中可用的变量；新增变量时同时登记到 VARIABLE_KINDS */
 export interface AnnouncementContext {
-  platform: 'web' | 'client'
+  platform: 'web'
   os: AnnouncementOs
   /** 当前界面语言，如 zh-CN、en */
   language: string
@@ -46,7 +46,7 @@ export interface AnnouncementContext {
   imageCount: number
   /** 画廊任务数（含失败） */
   taskCount: number
-  /** 网页版是否以 PWA 安装后运行；客户端为 false */
+  /** 是否以 PWA 安装后运行 */
   standalone: boolean
   /** 当前时间，ISO 字符串 */
   now: string

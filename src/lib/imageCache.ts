@@ -5,9 +5,7 @@ import {
   getImageMeta,
   getImageThumbnail,
 } from './db'
-import { getImageStats, getThumbnailFile, payloadToDataUrl, RAW_DATA_URL_MIME } from './dbTauri'
 import { getFreshThumbnailIds, getThumbnailSource } from './imageBlob'
-import { isTauri } from './platform'
 import { hasImageDimensions } from './size'
 
 /** 从存储读出的 src 是 Blob URL（旧格式记录为 dataUrl），生成或导入时缓存的仍是 dataUrl */
@@ -144,7 +142,7 @@ export async function ensureImageThumbnailCached(id: string): Promise<ImageThumb
     return cached
   }
 
-  const thumbnail = isTauri ? await readTauriThumbnail(id) : await getThumbnailSource(id, CURRENT_THUMBNAIL_VERSION)
+  const thumbnail = await getThumbnailSource(id, CURRENT_THUMBNAIL_VERSION)
   if (!thumbnail) {
     scheduleThumbnailBackfill([id], 'visible')
     return undefined
@@ -181,20 +179,6 @@ export async function ensureImageDimensionsCached(id: string): Promise<ImageDime
   } catch (err) {
     console.warn('读取图片尺寸失败', id, err)
     return undefined
-  }
-}
-
-/** 客户端直接用文件二进制生成 Blob URL，省去 base64 编码和超长 dataUrl 字符串 */
-async function readTauriThumbnail(id: string): Promise<ImageThumbnail | undefined> {
-  const file = await getThumbnailFile(id)
-  if (!file || file.meta.thumbnailVersion !== CURRENT_THUMBNAIL_VERSION) return undefined
-  return {
-    src: file.meta.mime === RAW_DATA_URL_MIME
-      ? payloadToDataUrl(file.meta.mime, file.bytes)
-      : URL.createObjectURL(new Blob([file.bytes as BlobPart], { type: file.meta.mime })),
-    width: file.meta.width ?? undefined,
-    height: file.meta.height ?? undefined,
-    thumbnailVersion: file.meta.thumbnailVersion,
   }
 }
 
@@ -235,15 +219,10 @@ export function scheduleThumbnailBackfill(ids: Iterable<string>, priority: 'visi
   scheduleThumbnailBackfillTick()
 }
 
-/**
- * 启动或导入后批量补全缩略图。补全任务会读取原图，因此先筛出缺少当前版本缩略图的图片（客户端查数据库记录，
- * 网页版查缩略图版本索引），避免在后台把全部原图读一遍；查询失败时退回全部补全
- */
+/** 启动或导入后按缩略图版本索引筛选需要补全的图片，查询失败时全部补全 */
 export async function scheduleMissingThumbnailBackfill(ids: string[]) {
   try {
-    const fresh = new Set(isTauri
-      ? (await getImageStats()).filter((stat) => stat.thumbnailVersion === CURRENT_THUMBNAIL_VERSION).map((stat) => stat.id)
-      : await getFreshThumbnailIds(CURRENT_THUMBNAIL_VERSION))
+    const fresh = new Set(await getFreshThumbnailIds(CURRENT_THUMBNAIL_VERSION))
     scheduleThumbnailBackfill(ids.filter((id) => !fresh.has(id)))
   } catch (err) {
     console.warn('查询图片信息失败，改为全部补全缩略图', err)

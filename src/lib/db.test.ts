@@ -1,7 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-vi.mock('@tauri-apps/api/core', () => ({ isTauri: () => false, invoke: vi.fn() }))
-
 import { DEFAULT_PARAMS, type TaskRecord } from '../types'
 import * as db from './db'
 import * as indexedDbBackend from './dbIndexedDb'

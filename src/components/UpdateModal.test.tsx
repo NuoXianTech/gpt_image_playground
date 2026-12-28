@@ -33,7 +33,7 @@ afterEach(() => {
 
 it('translates checkError and load errors when rendering UpdateModal in English', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
-  vi.mocked(checkForUpdates).mockRejectedValue(new Error('无法连接到服务器。（unexpected eof）'))
+  vi.mocked(checkForUpdates).mockRejectedValue(new Error('GitHub 请求过于频繁，请稍后再试'))
   const layer = document.createElement('div')
   layer.id = 'app-dialogs'
   const container = document.createElement('div')
@@ -47,18 +47,18 @@ it('translates checkError and load errors when rendering UpdateModal in English'
       await Promise.resolve()
       await Promise.resolve()
     })
-    expect(document.body.textContent).toContain('Could not connect to the server. (unexpected eof)')
-    expect(document.body.textContent).not.toContain('无法连接到服务器')
+    expect(document.body.textContent).toContain('Too many requests to GitHub. Try again later.')
+    expect(document.body.textContent).not.toContain('请求过于频繁')
 
     // 已有缓存列表时，切换语言后 checkError 同样实时翻译
     act(() => {
       useReleaseUpdates.setState({
         releases: [{ tag: `v${__APP_VERSION__}`, version: __APP_VERSION__, publishedAt: '2026-01-01T00:00:00Z', body: '', url: 'https://example.test' }],
-        checkError: '连接超时，服务器长时间没有响应。',
+        checkError: 'GitHub 请求过于频繁，请稍后再试',
       })
     })
-    expect(document.body.textContent).toContain('Connection timed out. The server took too long to respond.')
-    expect(document.body.textContent).not.toContain('连接超时')
+    expect(document.body.textContent).toContain('Too many requests to GitHub. Try again later.')
+    expect(document.body.textContent).not.toContain('请求过于频繁')
   } finally {
     act(() => root.unmount())
     container.remove()

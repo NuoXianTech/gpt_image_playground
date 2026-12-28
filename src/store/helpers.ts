@@ -15,7 +15,6 @@ import type { AgentApiResultImage } from '../lib/agentApi'
 import { removeKeyedBackgroundFromDataUrl } from '../lib/transparentImage'
 import { getGalleryResultFields, deriveAgentImageActualParams, getGeneratedImageCount, getTaskLifecycle } from '../lib/taskState'
 import { getReferencedImageIds } from '../lib/imageReferences'
-import { FetchConnectError, isTauri } from '../lib/platform'
 import { isPrivacyHiddenTask } from '../lib/privacyMode'
 import {
   activeBatch, deleteStoredImage,
@@ -191,7 +190,6 @@ export function getTaskApiProfileName(task: TaskRecord) {
 export { isNetworkRecoverableError }
 
 function isApiRequestNetworkError(err: unknown): boolean {
-  if (err instanceof FetchConnectError) return true
   if (err instanceof TypeError) {
     const message = err.message.toLowerCase()
     return /failed to fetch|fetch failed|load failed|networkerror|network request failed/i.test(message)
@@ -213,22 +211,15 @@ export function getApiRequestNetworkErrorHint(
 
   const elapsedSeconds = Math.max(0, (Date.now() - createdAt) / 1000)
 
-  // 客户端的连接错误已由 Rust 侧给出具体原因，只有兜底的“无法连接到服务器”仍追加通用提示；
-  // 超时、域名解析等发生在建立连接时，与网关超时无关，只有连接被重置或未响应就关闭才可能是等待较久后被网关断开
-  if (err instanceof FetchConnectError && !err.message.startsWith('无法连接到服务器')) {
-    if (elapsedSeconds <= 15 || !/^(连接被服务器重置|服务器未返回响应就关闭了连接)/.test(err.message)) return null
-  }
-
   if (elapsedSeconds <= 15) {
-    // 客户端忽略已保存的代理设置
-    if (usesApiProxy && !isTauri) {
+    if (usesApiProxy) {
       return '提示：请求立即失败，请检查 API 代理服务是否正常运行。'
     }
     const unsupportedApiHint = profile && supportsResponsesApi(profile.provider) && !getImageModelFamily(profile) && !usesNativeGeminiTextApi(profile)
       ? `\n· API 不支持 ${getApiModeApiName(profile.apiMode)}`
       : ''
-    // 客户端不受跨域限制，不提示跨域原因
-    const corsHint = isTauri ? '' : '\n· 接口不支持浏览器跨域请求，可使用 Docker 部署版或本地运行版并配置 API 代理解决'
+
+    const corsHint = '\n· 接口不支持浏览器跨域请求，可配置同域反向代理或在本地运行时配置 API 代理解决'
     return `提示：请求立即失败，可能原因：\n· API 服务器不可达或地址有误，请检查 API URL 是否正确、服务是否正常运行${unsupportedApiHint}${corsHint}`
   }
 

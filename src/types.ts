@@ -162,9 +162,6 @@ export interface PresetConfig {
 /** 参考图预览中“编辑图片”按钮的默认行为 */
 export type ReferenceImageEditAction = 'ask' | 'sketch' | 'mask'
 
-/** 仅客户端：下载和导出时每次询问保存位置，还是直接保存到默认保存地址 */
-export type SaveLocationMode = 'ask' | 'default'
-
 /** 重试任务时新建任务，还是覆盖原任务 */
 export type RetryMode = 'new' | 'overwriteFailed' | 'overwriteAll'
 
@@ -217,8 +214,6 @@ export interface AppSettings {
   taskCompletionNotification: boolean
   /** 启动时检查 GitHub 上的新版本 */
   autoCheckUpdate: boolean
-  /** 仅客户端：把警告和错误写入日志文件 */
-  writeLogFile: boolean
   enterSubmit: boolean
   /** 切换隐私模式的快捷键，如 Ctrl+Shift+H；空字符串表示禁用 */
   privacyModeShortcut: string
@@ -241,8 +236,6 @@ export interface AppSettings {
   batchPromptConcurrency: number
   referenceImageEditAction: ReferenceImageEditAction
   zipDownloadRoutes: ZipDownloadRoute[]
-  /** 仅客户端：默认保存地址本身由 Rust 侧保存，不在设置中 */
-  saveLocationMode: SaveLocationMode
   agentScrollToBottomAfterSubmit: boolean
   agentMaxToolRounds: number
   agentWebSearch: boolean
@@ -756,18 +749,4 @@ export interface ExportData {
     height?: number
     thumbnailVersion?: number
   }>
-}
-
-// ===== Skill（仅客户端） =====
-
-/** 对应 Rust `src-tauri/src/cli/skill.rs` 的 `SkillTarget`：`~/.claude/skills` 或 `~/.agents/skills` */
-export type SkillTarget = 'claude' | 'agents'
-/** 对应 Rust `State`：找不到用户文件夹、未安装、已安装、已安装但与当前版本不同、同名文件夹不是本应用的 Skill */
-export type SkillState = 'notFound' | 'absent' | 'added' | 'outdated' | 'invalid'
-
-export interface SkillInfo {
-  /** 随安装包附带的 Skill 文件夹 */
-  skillDir: string
-  /** `path` 为安装后的 Skill 文件夹 */
-  skills: { id: SkillTarget; path: string; state: SkillState }[]
 }

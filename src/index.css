@@ -338,7 +338,7 @@ input[type="number"] {
 :root[data-classic-scrollbar].dark ::-webkit-scrollbar-thumb:hover { background: #52525b; }
 
 /* 经典滚动条下页面在 App 的 [data-page-scroll] 里滚动（见 src/lib/pageScroll.ts）、窗口本身不滚动：
-   窗口滚动条总占着右侧一整列，顶栏和客户端的标题栏盖不住它。悬浮滚动条下仍滚动窗口，保留手机的地址栏收起和下拉刷新 */
+   窗口滚动条总占着右侧一整列，顶栏盖不住它。悬浮滚动条下仍滚动窗口，保留手机的地址栏收起和下拉刷新 */
 :root[data-classic-scrollbar] {
   overflow: hidden;
   scrollbar-gutter: auto;

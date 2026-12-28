@@ -435,8 +435,6 @@ describe('mergeImportedSettings', () => {
       colorMode: 'light',
       language: 'en',
       enterSubmit: false,
-      saveLocationMode: 'default',
-      writeLogFile: false,
       profiles: [createDefaultOpenAIProfile({ id: 'local-1', apiKey: 'sk-local' })],
       activeProfileId: 'local-1',
     })
@@ -445,8 +443,6 @@ describe('mergeImportedSettings', () => {
       language: 'zh-CN',
       enterSubmit: true,
       agentWebSearch: true,
-      saveLocationMode: 'ask',
-      writeLogFile: true,
       profiles: [createDefaultOpenAIProfile({ id: 'backup-1', apiKey: 'sk-backup' })],
       activeProfileId: 'backup-1',
     })
@@ -456,8 +452,6 @@ describe('mergeImportedSettings', () => {
     expect(merged.language).toBe('zh-CN')
     expect(merged.enterSubmit).toBe(true)
     expect(merged.agentWebSearch).toBe(true)
-    expect(merged.saveLocationMode).toBe('default')
-    expect(merged.writeLogFile).toBe(false)
     expect(merged.profiles.map((p) => p.id)).toEqual(['local-1', 'backup-1'])
 
     // 导入不含 language 的旧版备份时，无论本地是否已有自定义配置，都保留本机当前语言

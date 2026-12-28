@@ -4,8 +4,6 @@ import { deleteFavoriteCollection, removeMultipleTasks, taskMatchesFilterStatus,
 import { ALL_FAVORITES_COLLECTION_ID, getFavoriteCollectionDisplayName, getTaskFavoriteCollectionIds } from '../../lib/favoriteState'
 import { useVisibleTasks } from '../../hooks/usePrivacyMode'
 import { downloadImageEntriesAsZip, downloadImageIds, formatExportFileTime, getDownloadErrorMessage, getTaskOutputImageZipEntries, notifyDownloadResult } from '../../lib/downloadImages'
-import { pickSaveDir } from '../../lib/saveFile'
-import { isTauri } from '../../lib/platform'
 import { getCollectionTasks, type CollectionCard } from '../favorites/favoriteUtils'
 
 export function useGalleryBatchSelection() {
@@ -129,7 +127,6 @@ export function useGalleryBatchSelection() {
       const result = zipDownloadRoutes.includes('task-selection')
         ? await downloadImageEntriesAsZip(getTaskOutputImageZipEntries(selectedTasks), fileNameBase)
         : await downloadImageIds(imageIds, fileNameBase)
-      if (result.canceled) return
       notifyDownloadResult(result, showToast)
     } catch (err) {
       console.error(err)
@@ -146,15 +143,11 @@ export function useGalleryBatchSelection() {
     let successCount = 0
     let failCount = 0
     let downloadedCollectionCount = 0
-    let location: string | undefined
     let error: string | undefined
     const useZipDownload = zipDownloadRoutes.includes('favorite-collection-selection')
     const timeStr = formatExportFileTime(new Date())
 
     try {
-      // 客户端选中多个收藏夹时只选择一次目录，避免每个收藏夹各弹一次对话框
-      const dir = isTauri && selectedCollections.length > 1 ? await pickSaveDir() : null
-      if (isTauri && selectedCollections.length > 1 && !dir) return
       for (const collection of selectedCollections) {
         const entries = getTaskOutputImageZipEntries(collection.tasks)
         if (entries.length === 0) continue
@@ -162,22 +155,20 @@ export function useGalleryBatchSelection() {
           ? `favorites-all-${timeStr}`
           : `favorites-${collection.collection?.name ?? collection.name}-${timeStr}`
         const result = useZipDownload
-          ? await downloadImageEntriesAsZip(entries, zipName, dir)
-          : await downloadImageIds(entries.map((entry) => entry.imageId), zipName, dir)
-        if (result.canceled) return
+          ? await downloadImageEntriesAsZip(entries, zipName)
+          : await downloadImageIds(entries.map((entry) => entry.imageId), zipName)
         successCount += result.successCount
         failCount += result.failCount
-        location = dir?.path ?? result.location ?? location
         error = result.error ?? error
         if (result.successCount > 0) downloadedCollectionCount++
-        if (selectedCollections.length > 1 && !dir) await new Promise((resolve) => window.setTimeout(resolve, 100))
+        if (selectedCollections.length > 1) await new Promise((resolve) => window.setTimeout(resolve, 100))
       }
 
       if (successCount === 0 && failCount === 0) {
         showToast(t('galleryBatchSelection.theSelectedCollectionsHaveNoImages'), 'info')
       } else {
         notifyDownloadResult(
-          { successCount, failCount, location, error },
+          { successCount, failCount, error },
           showToast,
           useZipDownload && downloadedCollectionCount > 1
             ? t('galleryBatchSelection.downloadedZipFilesWithImages', {

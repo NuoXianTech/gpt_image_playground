@@ -1,11 +1,7 @@
-import { writeText } from '@tauri-apps/plugin-clipboard-manager'
-import { apiFetch, isTauri } from './platform'
+import { apiFetch } from './platform'
 import { t, translateMessage } from './i18n'
 
 export async function copyTextToClipboard(text: string) {
-  // 客户端由插件在 Rust 侧写入：navigator.clipboard 在用户激活失效（例如复制前有耗时操作）时会弹出 WebView2 的剪贴板权限框
-  if (isTauri) return await writeText(text)
-
   let asyncClipboardError: unknown = null
 
   if (navigator.clipboard?.writeText) {
@@ -32,7 +28,6 @@ export async function copyImageSourceToClipboard(src: string | Promise<string | 
 
   // write() 之前不能有 await：Chromium 在调用 write() 时检查用户激活，取图耗时过长会弹出剪贴板权限框并挂起，
   // 所以把取图和转码放进 ClipboardItem 的 Promise（Safari 也要求这种写法）。
-  // 不写 web image/* 自定义格式：它需要事先知道 MIME，而且客户端写入时会弹出 WebView2 的剪贴板权限框
   const png = (async () => {
     const resolvedSrc = await src
     if (!resolvedSrc) throw new Error('Image source is not available')

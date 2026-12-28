@@ -13,11 +13,9 @@ import { getTaskLifecycle, getTaskOutputSlots } from '../lib/taskState'
 import { getImageComments, getTaskPromptText, replaceImageMentionsForApi } from '../lib/promptImageMentions'
 import { getImageEditTree } from '../lib/imageEditTree'
 import { isPrivacyHiddenTask } from '../lib/privacyMode'
-import { isTauri } from '../lib/platform'
 import { dismissAllTooltips } from '../lib/tooltipDismiss'
 import { CloseIcon, CopyIcon, EditIcon, FavoriteIcon, InfoCircleIcon, TrashIcon } from './icons'
 import { TooltipButton } from './TooltipButton'
-import ViewportTooltip from './ViewportTooltip'
 import { CommentBadge } from './CommentMarks'
 import MarkupOverlay from './input/markupOverlay'
 import ImageSearchSources from './ImageSearchSources'
@@ -53,8 +51,6 @@ export default function DetailModal() {
   const [showEditTreeModal, setShowEditTreeModal] = useState(false)
   const panelRef = useRef<HTMLDivElement>(null)
   const infoScrollRef = useRef<HTMLDivElement>(null)
-  const copyTaskIdTooltip = useTooltip()
-  const copyImageIdTooltip = useTooltip()
 
   const task = useMemo(
     () => tasks.find((t) => t.id === detailTaskId) ?? null,
@@ -387,7 +383,7 @@ export default function DetailModal() {
               <ImageSearchSources grounding={task.searchGrounding} />
 
               {/* 时间 */}
-              <div className={`text-xs text-fg-faint ${isTauri ? 'mb-2' : 'mb-4'}`}>
+              <div className="text-xs text-fg-faint mb-4">
                 <span>{t('detailModal.created')}{formatTime(task.createdAt)}</span>
                 {task.startedAt != null && task.startedAt > task.createdAt && (
                   <TooltipButton
@@ -402,41 +398,6 @@ export default function DetailModal() {
                 )}
                 {duration && <span>{t('detailModal.duration')}{duration}</span>}
               </div>
-
-              {/* 仅客户端：任务 ID 和图片 ID，可复制给使用命令行的 AI 工具，让它直接引用图片而不必重新上传 */}
-              {isTauri && (
-                <div className="mb-2 space-y-0.5 text-xs leading-5 text-fg-faint">
-                  {[
-                    { label: t('detailModal.taskId'), id: task.id, tooltip: copyTaskIdTooltip },
-                    { label: t('detailModal.imageId'), id: currentOutputImageId, tooltip: copyImageIdTooltip },
-                  ].filter((item) => item.id).map(({ label, id, tooltip }) => (
-                    <div key={label} className="grid min-w-0 grid-cols-[max-content_minmax(0,1fr)_1.5rem] items-center gap-2">
-                      <span className="whitespace-nowrap">{label}</span>
-                      <span data-selectable-text className="min-w-0 truncate font-mono">{id}</span>
-                      <div className="relative">
-                        <button
-                          type="button"
-                          {...tooltip.handlers}
-                          onClick={() => {
-                            tooltip.handlers.onClick()
-                            copyTextToClipboard(id).then(
-                              () => showToast(t('detailModal.copied', { label }), 'success'),
-                              (err) => showToast(getClipboardFailureMessage(t('detailModal.couldNotCopy', { label }), err), 'error'),
-                            )
-                          }}
-                          aria-label={t('detailModal.copy', { label })}
-                          className="flex h-5 w-6 items-center justify-center rounded hover:bg-fill hover:text-fg-secondary transition-colors"
-                        >
-                          <CopyIcon className="h-3.5 w-3.5" />
-                        </button>
-                        <ViewportTooltip {...tooltip.tooltipProps} className="whitespace-nowrap">
-                          {t('detailModal.copy', { label })}
-                        </ViewportTooltip>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
             </div>
 
             {/* 操作按钮：md 窄双栏保持 2×2 网格，lg 满宽时切回单行 */}

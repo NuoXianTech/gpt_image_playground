@@ -1,11 +1,8 @@
-import { invoke } from '@tauri-apps/api/core'
 import { createInstance } from 'i18next'
 import { initReactI18next, useTranslation } from 'react-i18next'
 import type { Language, LanguageMode } from './types'
 import { isEnglishEntry } from './lib/appBase'
 import { readLocal, writeLocal } from './lib/localRecord'
-import { isTauri } from './lib/platform'
-import { getTauriStorageLoadError } from './lib/tauriStorage'
 import zhCN from './locales/zh-CN/translation.json'
 import en from './locales/en/translation.json'
 
@@ -45,19 +42,11 @@ function applyDocumentLanguage(language: Language) {
   if (typeof document !== 'undefined') document.documentElement.lang = language
 }
 
-function syncNativeLanguage(mode: LanguageMode, language: Language) {
-  if (!isTauri) return
-  void invoke('set_language', { mode, language, persist: !getTauriStorageLoadError() }).catch((err) => {
-    console.warn('同步客户端语言设置失败：', err)
-  })
-}
-
 let currentLanguageMode: LanguageMode = readSavedLanguageMode() ?? 'auto'
 const initialLanguage = resolveLanguage(currentLanguageMode)
 
 export const i18n = createInstance()
 
-// 主程序在客户端读取本地设置后加载；同步初始化也供组件外的任务文案使用。
 void i18n.use(initReactI18next).init({
   lng: initialLanguage,
   fallbackLng: 'zh-CN',
@@ -96,7 +85,6 @@ export function setLanguageMode(mode: LanguageMode) {
   if (readLocal(LANGUAGE_KEY) !== mode) writeLocal(LANGUAGE_KEY, mode)
   const nextLanguage = resolveLanguage(mode)
   applyDocumentLanguage(nextLanguage)
-  syncNativeLanguage(mode, nextLanguage)
   if (i18n.language !== nextLanguage) void i18n.changeLanguage(nextLanguage)
 }
 
@@ -108,7 +96,6 @@ export function syncAutoLanguage() {
   if (currentLanguageMode !== 'auto') return
   const nextLanguage = resolveLanguage(currentLanguageMode)
   applyDocumentLanguage(nextLanguage)
-  syncNativeLanguage(currentLanguageMode, nextLanguage)
   if (i18n.language !== nextLanguage) void i18n.changeLanguage(nextLanguage)
 }
 

@@ -9,7 +9,6 @@ import { DEFAULT_SETTINGS, normalizeSettings } from '../store/settingsSchema'
 import { normalizeCustomProviderDefinition } from '../providers/customProviderSchema'
 import { normalizeStreamPartialImages } from './defaultApiUrl'
 import { normalizeBaseUrl, normalizeNewApiBaseUrl, isApiProxyAvailable, isApiProxyLocked, readClientDevProxyConfig } from './devProxy'
-import { isTauri } from './platform'
 import {
   getDefaultPresetBaseUrl,
   getDefaultPresetProfileId,
@@ -55,7 +54,7 @@ export function prepareSettingsForCommit(draft: AppSettings): AppSettings {
       baseUrl,
       model: profile.model.trim() || defaultModel,
       timeout: Number(profile.timeout) || DEFAULT_SETTINGS.timeout,
-      apiProxy: isTauri ? profile.apiProxy : nextApiProxy,
+      apiProxy: nextApiProxy,
       codexCli: features.codexCli ? profile.codexCli : false,
       streamImages: features.streaming ? profile.streamImages : false,
       streamPartialImages: features.streaming ? normalizeStreamPartialImages(profile.streamPartialImages) : DEFAULT_STREAM_PARTIAL_IMAGES,

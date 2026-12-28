@@ -8,8 +8,7 @@ import { hasSameProfileEndpoint, normalizeProfileBaseUrl } from './defaultApiUrl
 import { enforcePresetConfigPolicy, getPresetConfig, isPresetConfigOnlyEnabled, isPresetConfigParamsLocked } from './presetConfig'
 import { getApiProfileDisplayName } from './profileDisplay'
 import { getApiProviderDisplayLabel } from './providerDisplay'
-import { readRuntimeEnv } from './runtimeEnv'
-import { buildSettingsFromUrlParams, getExplicitUrlSettingsIds, getProfileUnsupportedModelWarnings, getUrlSettingsPayload, hasUrlSettingParams } from './urlSettings'
+import { buildSettingsFromUrlParams, getExplicitUrlSettingsIds, getProfileUnsupportedModelWarnings, getUrlSettingsPayload } from './urlSettings'
 
 /** 导入确认框中的一个参数变化：before 为删除行，after 为新增行，note 为不变的说明 */
 export interface ImportLinkDiffRow {
@@ -46,17 +45,6 @@ export interface ImportLinkDiffGroup {
 /** 本次运行中已提示过的导入链接，只保存在内存中；本机刚复制的导入链接也加入，切回窗口时不再提示 */
 export const handledImportLinks = new Set<string>()
 
-/** 客户端分享链接使用的网页版地址，构建时由 VITE_WEB_APP_URL 注入（客户端读取 src-tauri/.env），未设置时为空 */
-export const WEB_APP_URL = readRuntimeEnv(import.meta.env.VITE_WEB_APP_URL).replace(/\/+$/, '')
-
-export const DEEP_LINK_PROTOCOL = 'gpt-image-playground:'
-
-/** 客户端页面地址是 http://tauri.localhost，复制的导入链接改用网页版地址；未配置网页版地址时改用 deep link，其他客户端可直接打开或复制后切回客户端导入 */
-export function getProfileImportBaseUrl(client: boolean, href: string, webAppUrl = WEB_APP_URL) {
-  if (!client) return href
-  return webAppUrl ? `${webAppUrl}/` : `${DEEP_LINK_PROTOCOL}//`
-}
-
 function isHttpUrl(value: string | null) {
   if (!value) return false
   try {
@@ -69,7 +57,7 @@ function isHttpUrl(value: string | null) {
 
 /**
  * 判断一段文本是否为导入链接，是则返回其中的查询参数。
- * deep link 只要带有导入参数即可；网页链接可能来自任意域名，需要完整配置、API 地址或内置服务商及其配置参数。
+ * 网页链接可能来自任意域名，需要完整配置、API 地址或内置服务商及其配置参数。
  */
 export function parseImportLink(text: string): URLSearchParams | null {
   const value = text.trim()
@@ -84,7 +72,6 @@ export function parseImportLink(text: string): URLSearchParams | null {
   }
 
   const params = url.searchParams
-  if (url.protocol === DEEP_LINK_PROTOCOL) return hasUrlSettingParams(params) ? params : null
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return null
 
   const payload = getUrlSettingsPayload(params, false)

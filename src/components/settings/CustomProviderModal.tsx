@@ -1,11 +1,9 @@
 import { useState } from 'react'
 import { createPortal } from 'react-dom'
-import { readText } from '@tauri-apps/plugin-clipboard-manager'
 import type { ApiProfile, AppSettings, CustomProviderDefinition } from '../../types'
 import { useDialogLayer } from '../../hooks/useDialogLayer'
 import { copyTextToClipboard, getClipboardFailureMessage } from '../../lib/clipboard'
 import { isRecord } from '../../lib/isRecord'
-import { isTauri } from '../../lib/platform'
 import { getPresetProfileIds, isPresetConfigOnlyEnabled, isPresetProviderLocked } from '../../lib/presetConfig'
 import { buildCustomProvider } from '../../lib/settingsActions'
 import { getCustomProviderLlmPrompt, getDefaultCustomProviderJson, serializeCustomProviderManifest } from '../../lib/settingsCustomProvider'
@@ -94,8 +92,7 @@ export default function CustomProviderModal({
   const handleCustomProviderJsonPaste = async () => {
     setIsImportingJson(true)
     try {
-      // 客户端中 navigator.clipboard.readText 会弹出 WebView2 的剪贴板权限框，改由插件读取；剪贴板为空或不是文本时插件抛英文错误，按空处理
-      const text = isTauri ? await readText().catch(() => '') : await navigator.clipboard.readText()
+      const text = await navigator.clipboard.readText()
       if (!text.trim()) {
         showToast(t('customProviderModal.clipboardIsEmpty'), 'error')
         return

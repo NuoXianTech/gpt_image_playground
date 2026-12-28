@@ -1,57 +1,19 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useDialogLayer } from '../hooks/useDialogLayer'
-import { refreshClientUpdate, requestClientUpdateInstall, startClientUpdateDownload, useClientUpdate } from '../hooks/useClientUpdate'
 import { PULL_THRESHOLD, usePullUpToLoad } from '../hooks/usePullUpToLoad'
 import { checkForUpdates, ignoreReleaseVersion, loadOlderReleases, setUpdateModalOpen, useReleaseUpdates } from '../hooks/useReleaseUpdates'
-import { formatUpdateProgress } from '../lib/clientUpdate'
-import { isTauri, openExternal } from '../lib/platform'
+import { openExternal } from '../lib/platform'
 import { compareVersions, extractReleaseNotes, MANUAL_CHECK_MIN_INTERVAL_MS, RELEASES_PAGE_URL, shouldShowUpdate } from '../lib/releaseUpdates'
-import { useStore } from '../store'
 import MarkdownRenderer from './MarkdownRenderer'
 import TruncatedText from './TruncatedText'
-import { CloseIcon, ExternalLinkIcon } from './icons'
+import { CloseIcon } from './icons'
 import { t, translateMessage, useLanguage, type Language } from '../lib/i18n'
 
 function formatReleaseDate(value: string, language: Language) {
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return ''
   return date.toLocaleDateString(language, { year: 'numeric', month: '2-digit', day: '2-digit' })
-}
-
-// 下载进度更新频繁，按钮单独订阅 store，避免整个弹窗随之重渲染
-function ClientUpdateButton({ version }: { version: string }) {
-  useLanguage()
-  const status = useClientUpdate((s) => s.status)
-  const progress = useClientUpdate((s) => s.progress)
-
-  // 最新版本变化时重新检查本地安装包
-  useEffect(() => {
-    void refreshClientUpdate()
-  }, [version])
-
-  const handleClick = () => {
-    if (status !== 'ready') return void startClientUpdateDownload(version)
-    requestClientUpdateInstall(version)
-  }
-
-  const CLIENT_UPDATE_LABELS = {
-    idle: t('common.download'),
-    downloading: t('updateModal.downloading'),
-    ready: t('common.install'),
-    installing: t('updateModal.installing'),
-  }
-  const label = status === 'downloading' && progress ? t('updateModal.downloading2', { formatUpdateProgress: formatUpdateProgress(progress) }) : CLIENT_UPDATE_LABELS[status]
-  return (
-    <button
-      type="button"
-      disabled={status === 'downloading' || status === 'installing'}
-      onClick={handleClick}
-      className="whitespace-nowrap rounded-xl btn-primary px-3 py-2 text-sm font-medium tabular-nums sm:px-4 transition disabled:cursor-default disabled:opacity-70"
-    >
-      {label}
-    </button>
-  )
 }
 
 function UpdateModalContent() {
@@ -108,7 +70,6 @@ function UpdateModalContent() {
   const displayError = error ? translateMessage(error) : ''
   const displayCheckError = checkError ? translateMessage(checkError) : ''
   const hasUpdate = Boolean(latest && compareVersions(latest.version, __APP_VERSION__) > 0)
-  const showClientUpdate = isTauri && hasUpdate
   // 没有版本列表时正文已显示加载中或失败详情，标题下只给简短状态，不重复
   const status = !releases.length
     ? !loading && (displayError || displayCheckError)
@@ -143,16 +104,6 @@ function UpdateModalContent() {
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-3">
               <h3 className="text-base font-bold text-fg">{t('updateModal.updates')}</h3>
-              {isTauri && (
-                <button
-                  type="button"
-                  onClick={() => void openExternal(latest?.url ?? RELEASES_PAGE_URL)}
-                  className="flex items-center gap-1 text-xs text-fg-faint transition-colors hover:text-tone-blue"
-                >
-                  <ExternalLinkIcon className="h-3.5 w-3.5" />
-                  {t('updateModal.openOnGithub')}
-                </button>
-              )}
             </div>
             {/* 检查失败时列表可能来自过期缓存，不能断言已是最新；有新版本时仍以新版本信息优先 */}
             <div className={`mt-1.5 flex min-w-0 items-center gap-2 text-xs ${status.text}`}>
@@ -270,7 +221,7 @@ function UpdateModalContent() {
             >
               {t('common.close')}
             </button>
-            {!isTauri && (
+            {(
               <button
                 type="button"
                 onClick={() => void openExternal(latest?.url ?? RELEASES_PAGE_URL)}
@@ -279,7 +230,6 @@ function UpdateModalContent() {
                 {t('updateModal.viewOnGithub')}
               </button>
             )}
-            {showClientUpdate && latest && <ClientUpdateButton version={latest.version} />}
           </div>
         </div>
       </div>

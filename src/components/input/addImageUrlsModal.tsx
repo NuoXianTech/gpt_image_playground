@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { t, translateMessage, useLanguage } from '../../lib/i18n'
 import { addImageFromUrl, useStore } from '../../store'
-import { isTauri } from '../../lib/platform'
 import { useDialogLayer } from '../../hooks/useDialogLayer'
 import { LinkIcon } from '../icons'
 
@@ -70,7 +69,7 @@ export default function AddImageUrlsModal({ inputImageLimit, onClose }: { inputI
           url,
           // fetch 本身失败时只有 TypeError，没有具体原因
           reason: err instanceof TypeError
-            ? isTauri ? t('addImageUrlsModal.theLinkMayBeBrokenOrThe') : t('addImageUrlsModal.theLinkMayBlockCrossOriginRequests')
+            ? t('addImageUrlsModal.theLinkMayBlockCrossOriginRequests')
             : translateMessage(err instanceof Error ? err.message : String(err)),
         })
       }

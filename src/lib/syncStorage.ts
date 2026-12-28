@@ -1,5 +1,4 @@
 import { t } from '../i18n'
-import { FetchConnectError, isTauri } from './platform'
 import { throwIfAborted } from './serverSentEvents'
 
 export interface SyncStorage {
@@ -61,10 +60,7 @@ export function formatHttpError(protocol: 'webdav' | 's3', status: number, actio
 
 export function formatNetworkError(protocol: 'webdav' | 's3', err: unknown): SyncStorageError {
   if (err instanceof SyncStorageError) return err
-  if (err instanceof FetchConnectError) {
-    return new SyncStorageError(err.message || t('syncStorage.couldNotConnectToSyncServer'), { retryable: true })
-  }
-  if (!isTauri && err instanceof TypeError) {
+  if (err instanceof TypeError) {
     if (protocol === 'webdav') {
       return new SyncStorageError(t('syncStorage.webDavConnectFailed'))
     }

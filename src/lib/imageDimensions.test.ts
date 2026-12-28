@@ -9,7 +9,6 @@ const backend = vi.hoisted(() => ({
   putImageThumbnail: vi.fn(),
 }))
 
-vi.mock('./platform', () => ({ isTauri: false }))
 vi.mock('./dbIndexedDb', async (importOriginal) => ({
   ...await importOriginal<typeof import('./dbIndexedDb')>(),
   ...backend,

@@ -716,15 +716,14 @@ describe('cloudSync end-to-end incremental sync', () => {
   it('strips runtime isDefault flag during settings sync and hides remote tasks pulled in privacy mode', async () => {
     const remote = createMemoryStorage()
     const withSettingsConfig: SyncConfig = { ...TEST_SYNC_CONFIG, syncSettings: true }
-    const dockerProfile = { ...DEFAULT_SETTINGS.profiles[0], id: 'p-default', isDefault: true as const, apiKey: 'sk-test' }
+    const presetProfile = { ...DEFAULT_SETTINGS.profiles[0], id: 'p-default', isDefault: true as const, apiKey: 'sk-test' }
 
     useStore.setState({
-      settings: { ...DEFAULT_SETTINGS, profiles: [dockerProfile], activeProfileId: 'p-default' },
+      settings: { ...DEFAULT_SETTINGS, profiles: [presetProfile], activeProfileId: 'p-default' },
       syncConfig: withSettingsConfig,
     })
     await syncCloudData({ reason: 'manual', configOverride: withSettingsConfig, storageOverride: remote })
 
-    // 切换到无预置客户端拉取配置
     mockDb.syncState = null
     useStore.setState({
       settings: { ...DEFAULT_SETTINGS },

@@ -27,7 +27,7 @@ it.each([
     setLanguage(language)
     useStore.setState({ inputImages: [{ id: 'image', dataUrl: 'data:image/png;base64,a' }] })
     act(() => root.render(<>
-      <DataSettingsTab draft={initial.settings} options={DEFAULT_DATA_OPTIONS} onOptionsChange={vi.fn()} onReloadSettings={vi.fn()} />
+      <DataSettingsTab options={DEFAULT_DATA_OPTIONS} onOptionsChange={vi.fn()} onReloadSettings={vi.fn()} />
       <ReferenceImageStrip imagesRef={createRef<HTMLDivElement>()} isMobile={false} mobileCollapsed={false}
         inputImageLimit={4} inputLimitHint="" onInsertMention={vi.fn()} />
       <ConfirmDialog />

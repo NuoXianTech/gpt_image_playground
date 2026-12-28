@@ -1,25 +1,14 @@
 import type { StoredImage, StoredImageThumbnail } from '../types'
 import { getImageExtension } from './dataUrl'
-import { CURRENT_THUMBNAIL_VERSION, getImage, getImageThumbnail } from './db'
-import { dataUrlToPayload, getImageFile, getImageStats, getThumbnailFile } from './dbTauri'
+import { CURRENT_THUMBNAIL_VERSION, getImageThumbnail } from './db'
+import { dataUrlToPayload } from './dataUrl'
 import { getExportFileEstimatedBytes, type ExportImageFile, type ExportImageSize, type ExportThumbnailFile } from './exportZip'
 import { getDataUrlDecodedByteSize } from '../providers/imagePipeline'
 import { fromImageRecord, getStoredImageRecord, getStoredThumbnailRecord } from './imageBlob'
 import { cacheThumbnail } from './imageCache'
-import { isTauri } from './platform'
 
 /** 估算每张图片在备份中的大小，只取文件大小、不读出图片；缺少当前版本缩略图时不计缩略图 */
 export async function getExportImageSizes(imageIds: string[], onProgress?: (done: number) => void): Promise<ExportImageSize[]> {
-  if (isTauri) {
-    const ids = new Set(imageIds)
-    return (await getImageStats())
-      .filter((stat) => ids.has(stat.id))
-      .map((stat) => ({
-        id: stat.id,
-        bytes: getExportFileEstimatedBytes(stat.bytes, stat.thumbnailVersion === CURRENT_THUMBNAIL_VERSION ? stat.thumbnailBytes ?? undefined : undefined),
-      }))
-  }
-
   const sizes: ExportImageSize[] = []
   for (const [idx, id] of imageIds.entries()) {
     onProgress?.(idx)
@@ -34,15 +23,11 @@ export async function getExportImageSizes(imageIds: string[], onProgress?: (done
   return sizes
 }
 
-/**
- * 读取一批要导出的原图和缩略图，按传入顺序排列（ZIP 内容依赖顺序）。客户端直接取文件二进制、8 张一批并发读取；
- * 网页版逐张读取。缩略图缺失或过期时与网页版一样经 getImageThumbnail 重新生成，生成需解码原图，逐张执行。
- * onProgress 在每批读完后收到已读取的张数
- */
+/** 逐张读取原图和缩略图，保持 ZIP 顺序，并报告已读取张数 */
 export async function readExportImages(ids: string[], onProgress?: (done: number) => void) {
   const images: Array<StoredImage | ExportImageFile> = []
   const thumbnailsByImageId = new Map<string, StoredImageThumbnail | ExportThumbnailFile>()
-  const batchSize = isTauri ? 8 : 1
+  const batchSize = 1
   for (let start = 0; start < ids.length; start += batchSize) {
     const entries = await Promise.all(ids.slice(start, start + batchSize).map((id) => readExportImage(id)))
     for (const entry of entries) {
@@ -76,21 +61,8 @@ export interface LocalImageBytes {
   createdAt?: number
 }
 
-/** 读取本地原图二进制与元数据：客户端直接读文件，网页版优先读取 Blob，旧版字符串记录回退解码 */
+/** 读取原图二进制与元数据，优先读取 Blob，旧版字符串记录回退解码 */
 export async function readLocalImageBytes(id: string): Promise<LocalImageBytes | null> {
-  if (isTauri) {
-    const file = await getImageFile(id)
-    if (!file) return null
-    return {
-      bytes: file.bytes,
-      mime: file.meta.mime,
-      width: file.meta.width ?? undefined,
-      height: file.meta.height ?? undefined,
-      source: file.meta.source ?? undefined,
-      createdAt: file.meta.createdAt ?? undefined,
-    }
-  }
-
   const rec = await getStoredImageRecord(id)
   if (!rec) return null
   if (rec.blob && rec.blob.type) {
@@ -121,44 +93,8 @@ export async function readLocalImageBytes(id: string): Promise<LocalImageBytes |
   }
 }
 
-/** 读取原图；顺带读取可直接使用的缩略图二进制，返回的 thumbnail 为空表示需要 getImageThumbnail */
-async function readExportImage(id: string): Promise<{ image: StoredImage | ExportImageFile; thumbnail?: ExportThumbnailFile } | undefined> {
-  if (!isTauri) return readWebExportImage(id)
-
-  const file = await readLocalImageBytes(id)
-  if (!file) return undefined
-  const ext = getImageExtension(file.mime)
-  const image = ext
-    ? {
-      id,
-      ext,
-      bytes: file.bytes,
-      createdAt: file.createdAt,
-      source: file.source,
-      width: file.width,
-      height: file.height,
-    }
-    : await getImage(id)
-  if (!image) return undefined
-
-  const thumbnailFile = await getThumbnailFile(id)
-  const thumbnailExt = thumbnailFile && getImageExtension(thumbnailFile.meta.mime)
-  if (!thumbnailFile || !thumbnailExt || thumbnailFile.meta.thumbnailVersion !== CURRENT_THUMBNAIL_VERSION) return { image }
-  return {
-    image,
-    thumbnail: {
-      id,
-      ext: thumbnailExt,
-      bytes: thumbnailFile.bytes,
-      width: thumbnailFile.meta.width ?? undefined,
-      height: thumbnailFile.meta.height ?? undefined,
-      thumbnailVersion: thumbnailFile.meta.thumbnailVersion,
-    },
-  }
-}
-
 /** 网页版：Blob 记录直接取二进制，省去 base64 编码再解码；旧版字符串记录仍经 dataUrl */
-async function readWebExportImage(id: string): Promise<{ image: StoredImage | ExportImageFile; thumbnail?: ExportThumbnailFile } | undefined> {
+async function readExportImage(id: string): Promise<{ image: StoredImage | ExportImageFile; thumbnail?: ExportThumbnailFile } | undefined> {
   const rec = await getStoredImageRecord(id)
   if (!rec) return undefined
   const ext = rec.blob && getImageExtension(rec.blob.type)

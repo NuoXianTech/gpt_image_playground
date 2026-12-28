@@ -109,7 +109,7 @@ describe('matchesWhen', () => {
 
   it('字面量相等、数组属于其一，多个键为且', () => {
     expect(match({ platform: 'web' })).toBe(true)
-    expect(match({ platform: 'client' })).toBe(false)
+    expect(match({ platform: 'other' })).toBe(false)
     expect(match({ os: ['macos', 'windows'] })).toBe(true)
     expect(match({ os: ['macos', 'linux'] })).toBe(false)
     expect(match({ standalone: false, platform: 'web' })).toBe(true)
@@ -140,11 +140,11 @@ describe('matchesWhen', () => {
   })
 
   it('all、any、not 组合，值可为条件或条件数组', () => {
-    expect(match({ any: [{ platform: 'client' }, { imageCount: { gte: 100 } }] })).toBe(true)
-    expect(match({ any: [{ platform: 'client' }, { imageCount: { gte: 200 } }] })).toBe(false)
+    expect(match({ any: [{ platform: 'other' }, { imageCount: { gte: 100 } }] })).toBe(true)
+    expect(match({ any: [{ platform: 'other' }, { imageCount: { gte: 200 } }] })).toBe(false)
     expect(match({ all: [{ platform: 'web' }, { os: 'windows' }] })).toBe(true)
     expect(match({ all: { platform: 'web' } })).toBe(true)
-    expect(match({ not: { platform: 'client' } })).toBe(true)
+    expect(match({ not: { platform: 'other' } })).toBe(true)
     expect(match({ not: [{ platform: 'web' }, { os: 'windows' }] })).toBe(false)
     expect(match({ not: [{ platform: 'web' }, { os: 'macos' }] })).toBe(true)
     expect(match({ platform: 'web', any: [{ os: 'macos' }, { not: { standalone: true } }] })).toBe(true)
@@ -209,7 +209,7 @@ describe('detectOs', () => {
 describe('filterAnnouncements', () => {
   const list = parseAnnouncements([
     { id: 'web', title: 't', content: '', when: { platform: 'web' } },
-    { id: 'client', title: 't', content: '', when: { platform: 'client' } },
+    { id: 'other', title: 't', content: '', when: { platform: 'other' } },
     { id: 'bad', title: 't', content: '', when: 'web' },
     { id: 'all', title: 't', content: '' },
   ])
@@ -217,7 +217,7 @@ describe('filterAnnouncements', () => {
   it('按文件顺序返回满足条件且未读的公告', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     expect(filterAnnouncements(list, ctx, []).map((item) => item.id)).toEqual(['web', 'all'])
-    expect(filterAnnouncements(list, { ...ctx, platform: 'client' }, ['all']).map((item) => item.id)).toEqual(['client'])
+    expect(filterAnnouncements(list, ctx, ['all']).map((item) => item.id)).toEqual(['web'])
     warn.mockRestore()
   })
 })
@@ -234,19 +234,19 @@ describe('parseDismissedAnnouncements', () => {
 describe('announcement locales', () => {
   it('解析同源 locales 字段并丢弃跨源 mediaSrc，保留同一 id', () => {
     const [item] = parseAnnouncements([{
-      id: 'desktop',
+      id: 'intro',
       title: '中文标题',
       content: '中文正文',
       note: '中文说明',
       action: { label: '下载', url: 'https://example.com/dl' },
-      media: { type: 'html', src: 'announcements/client-intro.html', aspectRatio: '2/1' },
+      media: { type: 'html', src: 'announcements/intro.html', aspectRatio: '2/1' },
       locales: {
         en: {
           title: ' English title ',
           content: 'English content',
           note: ' English note ',
           actionLabel: ' Download ',
-          mediaSrc: 'announcements/client-intro.en.html',
+          mediaSrc: 'announcements/intro.en.html',
         },
         fr: {
           title: 'Titre',
@@ -256,14 +256,14 @@ describe('announcement locales', () => {
     }])
 
     const en = localizeAnnouncement(item, 'en')
-    expect(en.id).toBe('desktop')
+    expect(en.id).toBe('intro')
     expect(en.title).toBe('English title')
     expect(en.content).toBe('English content')
     expect(en.note).toBe('English note')
     expect(en.action).toEqual({ label: 'Download', url: 'https://example.com/dl' })
     expect(en.media).toEqual({
       type: 'html',
-      src: 'https://web.example.com/app/announcements/client-intro.en.html',
+      src: 'https://web.example.com/app/announcements/intro.en.html',
       aspectRatio: '2 / 1',
     })
 
@@ -274,22 +274,18 @@ describe('announcement locales', () => {
     // 跨源 mediaSrc 被忽略，沿用默认媒体地址
     const fr = localizeAnnouncement(item, 'fr')
     expect(fr.title).toBe('Titre')
-    expect(fr.media?.src).toBe('https://web.example.com/app/announcements/client-intro.html')
+    expect(fr.media?.src).toBe('https://web.example.com/app/announcements/intro.html')
   })
 
-  it('public/announcements.json 的两条公告均支持英文分流并共用 id', () => {
+  it('public/announcements.json 的模型公告支持英文分流并共用 id', () => {
     const raw = JSON.parse(readFileSync(resolve(process.cwd(), 'public/announcements.json'), 'utf8')) as unknown
     const list = parseAnnouncements(raw)
-    expect(list.map((item) => item.id)).toEqual(['2026-11-seedream', '2026-10-desktop-client'])
+    expect(list.map((item) => item.id)).toEqual(['2026-11-seedream'])
 
-    const [models, client] = list.map((item) => localizeAnnouncement(item, 'en'))
+    const [models] = list.map((item) => localizeAnnouncement(item, 'en'))
     expect(models.id).toBe('2026-11-seedream')
     expect(models.title).toBe('Gemini, Grok, and Seedream image models')
     expect(models.note).toContain('Settings → API configuration')
 
-    expect(client.id).toBe('2026-10-desktop-client')
-    expect(client.title).toBe('Try the new desktop client')
-    expect(client.action?.label).toBe('Download client')
-    expect(client.media?.src).toBe('https://web.example.com/app/announcements/client-intro.en.html')
   })
 })

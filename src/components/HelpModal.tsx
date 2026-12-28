@@ -4,8 +4,7 @@ import { Trans } from 'react-i18next'
 import { i18n, t, useLanguage } from '../lib/i18n'
 import type { AppMode } from '../types'
 import { useDialogLayer } from '../hooks/useDialogLayer'
-import { isTauri } from '../lib/platform'
-import { CheckIcon, CloseIcon, GithubIcon, HelpCircleIcon, LinkIcon } from './icons'
+import { CheckIcon, CloseIcon, GithubIcon, HelpCircleIcon } from './icons'
 
 interface HelpModalProps {
   appMode: AppMode
@@ -239,30 +238,6 @@ export default function HelpModal({ appMode, isFavoriteCollectionOverview = fals
                 </div>
               </section>
             </>
-          )}
-          {isTauri && (
-            <section>
-              <h4 className="mb-4 text-sm font-bold text-fg flex items-center gap-1.5">
-                <LinkIcon className="w-4 h-4 text-fg-faint" />
-                {t('helpModal.importConfigurationLinks')}
-              </h4>
-              <ul className="list-disc pl-4 space-y-2">
-                <li>
-                  <Trans
-                    i18n={i18n}
-                    i18nKey="helpModal.importLinkClipboardGuide"
-                    components={{ accent: <strong className="text-tone-blue font-medium" /> }}
-                  />
-                </li>
-                <li>
-                  <Trans
-                    i18n={i18n}
-                    i18nKey="helpModal.importLinkProtocolGuide"
-                    components={{ code: <code className="inline-code text-[0.85em]" /> }}
-                  />
-                </li>
-              </ul>
-            </section>
           )}
         </div>
 
