@@ -6,7 +6,8 @@ import { useSettingsDataTransfer } from '../lib/dataProgress'
 import { isApiProxyAvailable, isApiProxyLocked, readClientDevProxyConfig } from '../lib/devProxy'
 import { t, useLanguage } from '../lib/i18n'
 import { usePublicSite } from '../lib/siteSettings'
-import { useAccountSession } from '../lib/account'
+import { useAccount, useAccountSession } from '../lib/account'
+import { navigateApp } from '../lib/appNavigation'
 import { isSettingsTabAvailable } from '../lib/settingsAccess'
 import { isPresetProfileLocked } from '../lib/presetConfig'
 import { isProfileApiProxyEligible, isSameModelListConnection, prepareSettingsForCommit } from '../lib/settingsActions'
@@ -17,6 +18,7 @@ import { getActiveApiProfile, normalizeSettings } from '../store/settingsSchema'
 import { CloseIcon, SettingsIcon } from './icons'
 import AboutSettingsTab from './settings/AboutSettingsTab'
 import AccountSettingsTab from './settings/AccountSettingsTab'
+import AccountCredits from './settings/AccountCredits'
 import AgentSettingsTab from './settings/AgentSettingsTab'
 import ApiSettingsTab from './settings/ApiSettingsTab'
 import AppearanceSettingsTab from './settings/AppearanceSettingsTab'
@@ -33,7 +35,10 @@ import ZipDownloadRouteModal from './settings/ZipDownloadRouteModal'
 export default function SettingsModal() {
   useLanguage()
   const hasAccount = Boolean(usePublicSite())
-  const signedIn = Boolean(useAccountSession()?.user)
+  const session = useAccountSession()
+  const signedIn = Boolean(session?.user)
+  const setSession = useAccount((s) => s.setSession)
+  const logout = useAccount((s) => s.logout)
   const canConfigure = signedIn
   const defaultTab = hasAccount ? 'account' : signedIn ? 'api' : 'general'
   const showSettings = useStore((s) => s.showSettings)
@@ -188,6 +193,17 @@ export default function SettingsModal() {
     setShowSettings(false)
   }
 
+  const handleNavigationAction = (action: 'admin' | 'logout') => {
+    if (dataTransferMode) { showDataTransferBusyToast(); return }
+    commitPendingDraft()
+    if (action === 'admin') {
+      setShowSettings(false)
+      navigateApp('admin')
+      return
+    }
+    void logout()
+  }
+
   const showDataTransferBusyToast = () => {
     const now = Date.now()
     if (now - dataTransferToastAtRef.current < 1000) return
@@ -279,7 +295,7 @@ export default function SettingsModal() {
 
         <div className="flex flex-1 min-h-0 flex-col sm:flex-row">
 
-          <SettingsNavigation activeTab={activeTab} onChange={handleTabChange} />
+          <SettingsNavigation activeTab={activeTab} onChange={handleTabChange} onAction={handleNavigationAction} />
 
           <div className="flex-1 flex flex-col min-w-0 min-h-0 bg-transparent relative overflow-hidden">
             <div
@@ -340,6 +356,7 @@ export default function SettingsModal() {
 
               {activeTab === 'about' && <AboutSettingsTab onOpenFontLicenses={() => setShowFontLicenses(true)} />}
               {activeTab === 'account' && <AccountSettingsTab />}
+              {activeTab === 'credits' && session?.user && <AccountCredits key={session.user.id} session={session} onSessionChange={setSession} />}
             </div>
           </div>
         </div>

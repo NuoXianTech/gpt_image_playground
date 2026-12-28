@@ -1,4 +1,30 @@
 {
+  "credits": {
+    "title": "积分",
+    "balance": "积分余额",
+    "history": "积分流水",
+    "allHistory": "全部积分流水",
+    "amount": "变动积分",
+    "balanceAfter": "变动后余额",
+    "type": "类型",
+    "reason": "原因",
+    "adjust": "调整积分",
+    "currentBalance": "当前余额：{{balance}}",
+    "adjustmentHint": "正数增加积分，负数扣减积分，每次最多调整 1,000,000 积分。",
+    "adjustmentRequired": "请输入非零的变动积分并填写原因",
+    "reasonPlaceholder": "例如：活动奖励、积分更正",
+    "dailyCredits": "每日签到积分",
+    "dailyHint": "此值需为 0–1,000,000 的整数，0 关闭签到。每天按北京时间 00:00 重置，每个账号每日领取一次。",
+    "checkin": "每日签到",
+    "checkedIn": "今日已签到",
+    "checkinHint": "每日签到领取 {{amount}} 积分，北京时间 00:00 重置",
+    "checkinDisabled": "每日签到已关闭",
+    "checkinSuccess": "签到成功，获得 {{amount}} 积分",
+    "types": {
+      "checkin": "每日签到",
+      "adjustment": "管理员调整"
+    }
+  },
   "admin": {
     "title": "管理后台",
     "navigation": "后台导航",
@@ -40,6 +66,9 @@
       "disabled": "停用"
     },
     "actions": {
+      "credit_checkin": "每日签到",
+      "credit_adjustment": "调整用户积分",
+      "credit_settings": "修改签到积分",
       "admin_create": "创建管理员",
       "auth_login": "登录",
       "auth_login_failed": "登录失败",
@@ -64,6 +93,11 @@
       "channel_delete": "删除渠道"
     },
     "errors": {
+      "already_checked_in": "今日已签到，请明天再来",
+      "checkin_disabled": "每日签到已关闭",
+      "insufficient_credits": "积分余额不足，请检查扣减数量",
+      "credit_limit_exceeded": "积分余额已达上限，请减少增加数量",
+      "credit_request_conflict": "此操作已提交，请关闭弹窗并刷新后重新调整",
       "invalid_input": "请检查填写的内容",
       "invalid_credentials": "邮箱或密码不正确",
       "unauthorized": "登录已过期，请重新登录",
@@ -1869,7 +1903,6 @@
     "loginPrompt": "请登录",
     "switchToLogin": "已有账号？登录",
     "switchToRegister": "注册账号",
-    "openAdmin": "进入管理后台",
     "passwordHint": "12–128 字符",
     "emailRequired": "请输入邮箱",
     "emailInvalid": "请输入有效的邮箱地址",

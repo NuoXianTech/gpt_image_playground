@@ -85,6 +85,8 @@ it('直接访问后台时已登录的管理员正常进入后台', async () => {
   expect(window.location.pathname).toBe('/admin')
   expect(app.querySelector('main[aria-label="管理后台"]')).not.toBeNull()
   expect(app.querySelector('h1')).toBeNull()
+  expect(app.querySelector('nav[aria-label="后台导航"]')).not.toBeNull()
+  expect(app.querySelector('nav[aria-label="后台导航"]')?.textContent).not.toContain('积分管理')
   expect(dialogs.children).toHaveLength(0)
   expect(fetch).toHaveBeenCalledWith('/api/admin/overview', expect.anything())
 })

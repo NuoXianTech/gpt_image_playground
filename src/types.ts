@@ -1,6 +1,7 @@
 import type { IMAGE_BACKGROUNDS, IMAGE_COMPLEXITIES, IMAGE_PARAMETER_VALUES, IMAGE_THINKING_LEVELS, OUTPUT_FORMATS } from './domain/image/parameterSchema'
 
 export type { AccountUser, AccountSession, AdminOverview, AuditEntry, AdminPage, PublicSiteSettings, SiteSettings, ManagedAnnouncement, ManagedModel, ManagedModelDefault, ManagedModelGroup, ManagedChannel, GenerationConfig } from '../server/types'
+export type { CreditSettings, CreditAccount, CreditUser, CreditEntry } from '../server/types'
 
 export {
   GIF_FRAME_COUNT_RANGE, GIF_FRAME_DURATION_RANGE, IMAGE_BACKGROUNDS, IMAGE_COMPLEXITIES, IMAGE_PARAMETER_VALUES,

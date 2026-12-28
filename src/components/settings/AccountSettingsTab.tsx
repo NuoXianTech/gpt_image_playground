@@ -1,5 +1,5 @@
+import { useEffect, useState } from 'react'
 import { useAccount, useAccountSession } from '../../lib/account'
-import { navigateApp, useAppPage } from '../../lib/appNavigation'
 import { t, useLanguage } from '../../lib/i18n'
 import { usePublicSite } from '../../lib/siteSettings'
 import { AdminApiError, adminErrorMessage, adminRequest } from '../../lib/adminApi'
@@ -12,12 +12,8 @@ export default function AccountSettingsTab() {
   useLanguage()
   const session = useAccountSession()
   const site = usePublicSite()
-  const page = useAppPage((s) => s.page)
   const ready = useAccount((s) => s.ready)
-  const busy = useAccount((s) => s.busy)
   const openAuth = useAccount((s) => s.openAuth)
-  const logout = useAccount((s) => s.logout)
-  const setShowSettings = useStore((s) => s.setShowSettings)
   const showToast = useStore((s) => s.showToast)
   const setSession = useAccount((s) => s.setSession)
   const canRegister = Boolean(site?.allowRegistration && !session?.bootstrapRequired)
@@ -51,8 +47,6 @@ export default function AccountSettingsTab() {
           </dd></div>}
           <div><dt className="text-xs text-fg-muted">{t('admin.role')}</dt><dd className="mt-1 text-sm text-tone-blue">{t(`admin.roles.${session.user.role}`)}</dd></div>
         </dl>
-        {session.user.role === 'admin' && page !== 'admin' && <Button className="w-full" onClick={() => { setShowSettings(false); navigateApp('admin') }}>{t('account.openAdmin')}</Button>}
-        <Button variant="danger-soft" disabled={busy} className="w-full" onClick={() => void logout()}>{t('admin.logout')}</Button>
       </> : <div className="flex flex-1 flex-col items-center justify-center gap-5 py-8 text-center">
         <div className={SETTING_CARD_CLASS}><UserIcon aria-hidden="true" className="h-10 w-10 text-fg-muted" /></div>
         <div className="space-y-2">
@@ -67,4 +61,3 @@ export default function AccountSettingsTab() {
     </section>
   )
 }
-import { useEffect, useState } from 'react'

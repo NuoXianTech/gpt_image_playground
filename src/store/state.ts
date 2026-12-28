@@ -65,7 +65,7 @@ function getToastMessage(message: string, type: ToastType): string {
   return type === 'error' ? getErrorToastMessage(message) : message
 }
 
-export type SettingsTab = 'account' | 'general' | 'appearance' | 'agent' | 'api' | 'sync' | 'data' | 'about'
+export type SettingsTab = 'account' | 'credits' | 'general' | 'appearance' | 'agent' | 'api' | 'sync' | 'data' | 'about'
 
 let uid = 0
 

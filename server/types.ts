@@ -23,7 +23,7 @@ export type AdminOverview = {
 export type AuditEntry = {
   id: number
   actorEmail: string | null
-  action: 'admin.create' | 'auth.login' | 'auth.login_failed' | 'auth.logout' | 'auth.register' | 'auth.email_verified' | 'auth.password_reset' | 'mail.code_sent' | 'mail.test' | 'mail.failed' | 'user.update' | 'user.password_reset' | 'site.update' | 'announcement.create' | 'announcement.update' | 'announcement.delete' | 'model.create' | 'model.update' | 'model.delete' | 'channel.create' | 'channel.update' | 'channel.delete'
+  action: 'admin.create' | 'auth.login' | 'auth.login_failed' | 'auth.logout' | 'auth.register' | 'auth.email_verified' | 'auth.password_reset' | 'mail.code_sent' | 'mail.test' | 'mail.failed' | 'user.update' | 'user.password_reset' | 'site.update' | 'announcement.create' | 'announcement.update' | 'announcement.delete' | 'model.create' | 'model.update' | 'model.delete' | 'channel.create' | 'channel.update' | 'channel.delete' | 'credit.checkin' | 'credit.adjustment' | 'credit.settings'
   ip: string
   createdAt: number
   target: string | null
@@ -49,6 +49,7 @@ export type ManagedAnnouncement = {
 }
 
 export type SiteSettings = PublicSiteSettings & {
+  dailyCredits: number
   smtp: {
     host: string
     port: number
@@ -64,6 +65,32 @@ export type AdminPage<T> = {
   total: number
   page: number
   pageSize: number
+}
+
+export type CreditSettings = {
+  dailyCredits: number
+  timeZone: string
+}
+
+export type CreditAccount = CreditSettings & {
+  balance: number
+  today: string
+  checkedIn: boolean
+  nextCheckinAt: number
+}
+
+export type CreditUser = AccountUser & { balance: number }
+
+export type CreditEntry = {
+  id: number
+  userId: string
+  amount: number
+  balanceAfter: number
+  kind: 'checkin' | 'adjustment'
+  reason: string
+  createdAt: number
+  userEmail?: string
+  actorEmail?: string | null
 }
 
 export type ManagedModel = {

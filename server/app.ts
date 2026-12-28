@@ -10,6 +10,7 @@ import { readSiteSettings } from './siteSettings.ts'
 import { readAnnouncements, registerAnnouncementRoutes } from './announcements.ts'
 import { registerGenerationRoutes } from './generation.ts'
 import { consumeEmailCode, markEmailVerified, registerEmailRoutes } from './mail.ts'
+import { registerCreditRoutes } from './credits.ts'
 
 const COOKIE_NAME = 'gip_session'
 const SESSION_AGE = 7 * 24 * 60 * 60 * 1000
@@ -226,6 +227,7 @@ export function createApp(opts: { db: DatabaseSync; origin: string; trustedProxi
   registerAdminRoutes(app, { db, requireCsrf, secretKey })
   registerAnnouncementRoutes(app, { db, requireCsrf })
   registerGenerationRoutes(app, { db, requireCsrf, secretKey })
+  registerCreditRoutes(app, { db, requireAuth, requireCsrf })
   app.get('/api/admin/overview', (_req, res) => {
     const counts = db.prepare(`SELECT COUNT(*) AS users,
       COALESCE(SUM(status = 'active'), 0) AS activeUsers,
@@ -252,7 +254,8 @@ export function createApp(opts: { db: DatabaseSync; origin: string; trustedProxi
       const values = where ? Array(2).fill(`%${search!.replace(/[\\%_]/g, '\\$&')}%`) as string[] : []
       const count = db.prepare(`SELECT COUNT(*) AS total FROM ${table}${where}`).get(...values) as { total: number }
       const items = name === 'users'
-        ? db.prepare(`SELECT ${USER_COLUMNS} FROM users${where} ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`).all(...values, pageSize, (page - 1) * pageSize) as AccountUser[]
+        ? db.prepare(`SELECT ${USER_COLUMNS}, COALESCE((SELECT balance FROM credit_balances WHERE user_id = users.id), 0) AS balance
+          FROM users${where} ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`).all(...values, pageSize, (page - 1) * pageSize)
         : db.prepare(`SELECT a.id, u.email AS actorEmail, a.action, a.ip, a.created_at AS createdAt, a.target
           FROM audit_logs a LEFT JOIN users u ON u.id = a.actor_id
           ORDER BY a.id DESC LIMIT ? OFFSET ?`).all(pageSize, (page - 1) * pageSize) as AuditEntry[]

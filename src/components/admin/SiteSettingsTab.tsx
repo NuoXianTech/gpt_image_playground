@@ -7,8 +7,9 @@ import { useSiteSettings } from '../../lib/siteSettings'
 import { useStore } from '../../store'
 import ViewportTooltip from '../ViewportTooltip'
 import Button from '../Button'
+import { BoundedNumberInput } from '../BoundedNumberInput'
 import { Switch } from '../Switch'
-import { SettingRow, SETTING_CARD_CLASS, SETTING_INPUT_CLASS as INPUT_CLASS } from '../settings/settingFields'
+import { SettingRow, SETTING_CARD_CLASS, SETTING_INPUT_CLASS as INPUT_CLASS, SETTING_NUMBER_SM_CLASS } from '../settings/settingFields'
 
 export default function SiteSettingsTab({ session, refresh, onSessionChange }: { session: AccountSession; refresh: number; onSessionChange: (session: AccountSession | null) => void }) {
   const [settings, setSettings] = useState<SiteSettings | null>(null)
@@ -103,6 +104,7 @@ export default function SiteSettingsTab({ session, refresh, onSessionChange }: {
             </label>
             <SettingRow label={t('admin.site.allowRegistration')} control={<Switch checked={settings.allowRegistration} onChange={(checked) => { setSettings({ ...settings, allowRegistration: checked }); setDirty(true); setSaved(false) }} label={t('admin.site.allowRegistration')} disabled={busy} />} />
             <SettingRow label={t('admin.site.requireEmailVerification')} control={<Switch checked={settings.requireEmailVerification} onChange={(checked) => { setSettings({ ...settings, requireEmailVerification: checked }); setDirty(true); setSaved(false) }} label={t('admin.site.requireEmailVerification')} disabled={busy} />} />
+            <SettingRow label={t('credits.dailyCredits')} description={t('credits.dailyHint')} control={<div className="w-28"><BoundedNumberInput label={t('credits.dailyCredits')} value={settings.dailyCredits} min={0} max={1000000} onCommit={(dailyCredits) => { setSettings({ ...settings, dailyCredits }); setDirty(true); setSaved(false) }} className={SETTING_NUMBER_SM_CLASS} /></div>} />
           </div>
           <div className={SETTING_CARD_CLASS}>
             <h3 className="font-semibold">{t('admin.site.smtp')}</h3>

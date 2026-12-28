@@ -1,4 +1,30 @@
 {
+  "credits": {
+    "title": "Credits",
+    "balance": "Credit balance",
+    "history": "Credit history",
+    "allHistory": "All credit history",
+    "amount": "Credit change",
+    "balanceAfter": "Balance after change",
+    "type": "Type",
+    "reason": "Reason",
+    "adjust": "Adjust credits",
+    "currentBalance": "Current balance: {{balance}}",
+    "adjustmentHint": "A positive value adds credits; a negative value deducts credits. Each adjustment is limited to 1,000,000 credits.",
+    "adjustmentRequired": "Enter a nonzero credit change and a reason",
+    "reasonPlaceholder": "For example: event reward, balance correction",
+    "dailyCredits": "Daily check-in credits",
+    "dailyHint": "This value must be an integer from 0 to 1,000,000. Set 0 to disable check-in. Each account can claim once per day, resetting at 00:00 Beijing time (UTC+8).",
+    "checkin": "Daily check-in",
+    "checkedIn": "Checked in today",
+    "checkinHint": "Check in daily for {{amount}} credits; resets at 00:00 Beijing time (UTC+8)",
+    "checkinDisabled": "Daily check-in is disabled",
+    "checkinSuccess": "Checked in and received {{amount}} credits",
+    "types": {
+      "checkin": "Daily check-in",
+      "adjustment": "Admin adjustment"
+    }
+  },
   "admin": {
     "title": "Admin panel",
     "navigation": "Admin navigation",
@@ -40,6 +66,9 @@
       "disabled": "Disabled"
     },
     "actions": {
+      "credit_checkin": "Daily check-in",
+      "credit_adjustment": "Adjusted user credits",
+      "credit_settings": "Changed check-in credits",
       "admin_create": "Create administrator",
       "auth_login": "Sign in",
       "auth_login_failed": "Failed sign-in",
@@ -64,6 +93,11 @@
       "channel_delete": "Delete channel"
     },
     "errors": {
+      "already_checked_in": "Already checked in today; come back tomorrow",
+      "checkin_disabled": "Daily check-in is disabled",
+      "insufficient_credits": "Insufficient credits; check the deduction amount",
+      "credit_limit_exceeded": "Credit balance limit reached; reduce the amount",
+      "credit_request_conflict": "This operation was already submitted; close the dialog and refresh before adjusting again",
       "invalid_input": "Check the entered values",
       "invalid_credentials": "Incorrect email or password",
       "unauthorized": "Your session has expired. Sign in again.",
@@ -1916,7 +1950,6 @@
     "loginPrompt": "Please sign in",
     "switchToLogin": "Already have an account? Sign in",
     "switchToRegister": "Create account",
-    "openAdmin": "Open admin panel",
     "passwordHint": "12–128 characters",
     "emailRequired": "Enter your email",
     "emailInvalid": "Enter a valid email address",

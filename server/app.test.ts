@@ -433,7 +433,7 @@ describe('普通账号注册', () => {
 
 describe('网站设置与 SMTP 密码', () => {
   const settings = {
-    name: '测试网站', allowRegistration: false,
+    name: '测试网站', allowRegistration: false, dailyCredits: 10,
     smtp: { host: 'smtp.example.com', port: 465, secure: true, username: 'mail-user', from: 'mail@example.com', password: 'smtp-test-secret' },
   }
 
@@ -504,7 +504,7 @@ describe('用户管理', () => {
       const res = await fetch(`${base}/api/admin/users?search=${encodeURIComponent(search)}`, { headers: { Cookie: result.cookie } })
       const data = await res.json()
       expect(data.total).toBe(1)
-      expect(data.items[0].id).toBe('user-1')
+      expect(data.items[0]).toMatchObject({ id: 'user-1', balance: 0 })
     }
     expect((await fetch(`${base}/api/admin/users?search=${'a'.repeat(101)}`, { headers: { Cookie: result.cookie } })).status).toBe(400)
   })

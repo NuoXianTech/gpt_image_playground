@@ -20,7 +20,7 @@ let app: HTMLDivElement
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   setLanguage('zh-CN')
-  settings = { name: 'Site', allowRegistration: true, emailEnabled: true, requireEmailVerification: false, smtp: { host: 'smtp.example.com', port: 587, secure: false, username: 'mail-user', from: 'sender@example.com', hasPassword: true } }
+  settings = { name: 'Site', allowRegistration: true, emailEnabled: true, requireEmailVerification: false, dailyCredits: 10, smtp: { host: 'smtp.example.com', port: 587, secure: false, username: 'mail-user', from: 'sender@example.com', hasPassword: true } }
   vi.stubGlobal('fetch', vi.fn(async (url, opts) => {
     if (url === '/api/admin/mail/test') return Response.json({ ok: true })
     if (opts?.method === 'POST') settings = { ...JSON.parse(opts.body as string), emailEnabled: true }
@@ -81,4 +81,27 @@ it('注册验证开关需要保存，失败时显示错误并保留配置', asyn
   expect(app.querySelector('[role="alert"]')).toBeNull()
   expect(toggle.getAttribute('aria-checked')).toBe('true')
   expect(change).not.toHaveBeenCalled()
+})
+
+it('每日签到积分随网站设置保存，越界恢复原值，失败时保留输入', async () => {
+  await act(async () => root.render(<SiteSettingsTab session={session} refresh={0} onSessionChange={vi.fn()} />))
+  const input = app.querySelector<HTMLInputElement>('input[aria-label="每日签到积分"]')!
+  expect(input.classList.contains('input-field')).toBe(true)
+  editInput(input, '1000001')
+  act(() => input.blur())
+  expect(input.value).toBe('10')
+  editInput(input, '0')
+  act(() => input.blur())
+  await act(async () => app.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+  const saved = vi.mocked(fetch).mock.calls.find(([, opts]) => opts?.method === 'POST')!
+  expect(saved[0]).toBe('/api/admin/settings')
+  expect(JSON.parse(saved[1]!.body as string)).toMatchObject({ dailyCredits: 0, name: 'Site' })
+  expect(saved[1]!.headers).toMatchObject({ 'X-CSRF-Token': session.csrfToken })
+  expect(app.textContent).toContain('已保存')
+  editInput(input, '15')
+  act(() => input.blur())
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json({ error: 'server_error' }, { status: 500 }))
+  await act(async () => app.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+  expect(input.value).toBe('15')
+  expect(useStore.getState().toast?.message).toBe('服务暂时不可用，请稍后重试')
 })

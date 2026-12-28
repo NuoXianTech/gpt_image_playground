@@ -1,6 +1,6 @@
 import { t } from './i18n'
 
-const ERROR_CODES = ['invalid_input', 'invalid_credentials', 'unauthorized', 'forbidden', 'too_many_attempts', 'invalid_origin', 'invalid_csrf', 'server_error', 'registration_disabled', 'email_taken', 'bootstrap_required', 'last_admin', 'cannot_modify_self', 'not_found', 'duplicate_model', 'model_group_changed', 'model_list_failed', 'mail_not_configured', 'mail_delivery_failed', 'invalid_email_code'] as const
+const ERROR_CODES = ['invalid_input', 'invalid_credentials', 'unauthorized', 'forbidden', 'too_many_attempts', 'invalid_origin', 'invalid_csrf', 'server_error', 'registration_disabled', 'email_taken', 'bootstrap_required', 'last_admin', 'cannot_modify_self', 'not_found', 'duplicate_model', 'model_group_changed', 'model_list_failed', 'mail_not_configured', 'mail_delivery_failed', 'invalid_email_code', 'already_checked_in', 'checkin_disabled', 'insufficient_credits', 'credit_limit_exceeded', 'credit_request_conflict'] as const
 
 export class AdminApiError extends Error {
   constructor(public readonly code: string, public readonly status: number) {

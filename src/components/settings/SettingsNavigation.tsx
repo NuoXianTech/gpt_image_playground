@@ -1,14 +1,24 @@
+import { Fragment } from 'react'
 import type { SettingsTab } from '../../store'
-import { CloudSyncIcon, DatabaseIcon, InfoCircleIcon, UserIcon } from '../icons'
+import { CloudSyncIcon, DatabaseIcon, InfoCircleIcon, SettingsIcon, UserIcon } from '../icons'
 import { t, useLanguage } from '../../lib/i18n'
 import { usePublicSite } from '../../lib/siteSettings'
-import { useAccountSession } from '../../lib/account'
+import { useAccount, useAccountSession } from '../../lib/account'
 import { isSettingsTabAvailable } from '../../lib/settingsAccess'
 
-const SETTINGS_TABS = [
+const SETTINGS_ITEMS = [
   {
     id: 'account', label: () => t('account.title'),
     icon: <UserIcon aria-hidden="true" className="w-4 h-4 shrink-0" />,
+  },
+  {
+    id: 'credits', label: () => t('credits.title'),
+    icon: (
+      <svg aria-hidden="true" className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 7v10m-3-8h4a2 2 0 010 4h-2a2 2 0 000 4h4" />
+      </svg>
+    ),
   },
   {
     id: 'api', label: () => t('settingsNavigation.apiConfiguration'),
@@ -58,38 +68,63 @@ const SETTINGS_TABS = [
     id: 'about', label: () => t('settingsNavigation.about'),
     icon: <InfoCircleIcon className="w-4 h-4 shrink-0" />,
   },
+  {
+    id: 'admin', label: () => t('admin.title'),
+    icon: <SettingsIcon aria-hidden="true" className="w-4 h-4 shrink-0" />,
+  },
+  {
+    id: 'logout', label: () => t('admin.logout'),
+    icon: (
+      <svg aria-hidden="true" className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
+        <path d="M9 5H5a2 2 0 00-2 2v10a2 2 0 002 2h4m7-14l5 5-5 5m5-5H9" />
+      </svg>
+    ),
+  },
 ] as const
 
 interface SettingsNavigationProps {
   activeTab: SettingsTab
   onChange: (tab: SettingsTab) => void
+  onAction: (action: 'admin' | 'logout') => void
 }
 
-export default function SettingsNavigation({ activeTab, onChange }: SettingsNavigationProps) {
+export default function SettingsNavigation({ activeTab, onChange, onAction }: SettingsNavigationProps) {
   useLanguage()
   const site = usePublicSite()
   const session = useAccountSession()
+  const busy = useAccount((s) => s.busy)
   return (
     <div className="w-full sm:w-max sm:min-w-40 sm:max-w-64 shrink-0 flex flex-col border-b sm:border-b-0 sm:border-r border-line bg-fill-subtle">
-      <nav className="flex-1 overflow-x-auto sm:overflow-x-hidden sm:overflow-y-auto custom-scrollbar p-3 space-x-1 sm:space-x-0 sm:space-y-1 flex sm:flex-col">
-        {SETTINGS_TABS.filter((tab) => isSettingsTabAvailable(tab.id, Boolean(site), Boolean(session?.user))).map((tab) => {
+      <nav className="flex-1 overflow-x-auto sm:overflow-x-hidden sm:overflow-y-auto custom-scrollbar p-3 flex gap-1 sm:flex-col">
+        {SETTINGS_ITEMS.filter((tab) => {
+          if (tab.id === 'admin') return session?.user?.role === 'admin'
+          if (tab.id === 'logout') return Boolean(session?.user)
+          return isSettingsTabAvailable(tab.id, Boolean(site), Boolean(session?.user))
+        }).map((tab) => {
           const label = tab.label()
           return (
-            <button
-              key={tab.id}
-              onClick={() => onChange(tab.id)}
-              className={`whitespace-nowrap flex-shrink-0 flex items-center gap-2.5 px-3 py-2.5 text-sm rounded-xl transition-colors ${activeTab === tab.id ? 'raised text-tone-blue font-medium' : 'text-fg-secondary hover:bg-fill'}`}
-            >
-              {tab.icon}
-              <span className="grid min-w-0 text-left">
-                <span className="col-start-1 row-start-1 truncate">{label}</span>
-                <span
-                  aria-hidden="true"
-                  data-sizer={label}
-                  className="invisible col-start-1 row-start-1 h-0 overflow-hidden font-medium after:content-[attr(data-sizer)]"
-                />
-              </span>
-            </button>
+            <Fragment key={tab.id}>
+              {(tab.id === 'admin' || (tab.id === 'logout' && session?.user?.role !== 'admin')) && <div role="separator" aria-hidden="true" className="mx-1 my-1 self-stretch border-l border-line sm:mx-2 sm:border-l-0 sm:border-t" />}
+              <button
+                onClick={() => {
+                  if (tab.id === 'admin' || tab.id === 'logout') { onAction(tab.id); return }
+                  onChange(tab.id)
+                }}
+                disabled={busy && (tab.id === 'admin' || tab.id === 'logout')}
+                aria-current={activeTab === tab.id ? 'page' : undefined}
+                className={`whitespace-nowrap flex-shrink-0 flex items-center gap-2.5 px-3 py-2.5 text-sm rounded-xl transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${activeTab === tab.id ? 'raised text-tone-blue font-medium' : 'text-fg-secondary hover:bg-fill'}`}
+              >
+                {tab.icon}
+                <span className="grid min-w-0 text-left">
+                  <span className="col-start-1 row-start-1 truncate">{label}</span>
+                  <span
+                    aria-hidden="true"
+                    data-sizer={label}
+                    className="invisible col-start-1 row-start-1 h-0 overflow-hidden font-medium after:content-[attr(data-sizer)]"
+                  />
+                </span>
+              </button>
+            </Fragment>
           )
         })}
       </nav>

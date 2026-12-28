@@ -19,17 +19,20 @@ import Toast from './Toast'
 const user: AccountUser = { id: 'admin', email: 'admin@example.com', name: '管理员', role: 'admin', status: 'active', createdAt: 1 }
 const session: AccountSession = { user, csrfToken: 'csrf-token', bootstrapRequired: false }
 const site = { name: '测试站点', announcement: '', allowRegistration: true, emailEnabled: false, requireEmailVerification: false }
+const credits = { balance: 0, dailyCredits: 10, timeZone: 'Asia/Shanghai', checkedIn: false, today: '2026-12-28', nextCheckinAt: Date.now() + 60000 }
 const initialAccount = useAccount.getState()
 const initialStore = useStore.getState()
 const initialSite = useSiteSettings.getState()
 const initialPage = useAppPage.getState()
+const initialPath = window.location.href
 let root: Root
 let app: HTMLDivElement
 let dialogs: HTMLDivElement
 
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
-  vi.stubGlobal('fetch', vi.fn(async () => Response.json(site)))
+  vi.stubGlobal('fetch', vi.fn(async (url) => Response.json(url === '/api/account/credits' ? credits : site)))
+  window.history.replaceState(null, '', '/')
   useAccount.setState({ ...initialAccount, ready: true, session: { user: null, csrfToken: null, bootstrapRequired: false } }, true)
   useSiteSettings.setState({ settings: site })
   app = document.createElement('div')
@@ -48,6 +51,7 @@ afterEach(() => {
   useStore.setState(initialStore, true)
   useSiteSettings.setState(initialSite, true)
   useAppPage.setState(initialPage, true)
+  window.history.replaceState(null, '', initialPath)
   vi.unstubAllGlobals()
 })
 
@@ -93,7 +97,8 @@ it('从账号设置打开登录弹窗，Escape 只关闭顶层弹窗，登录后
   await act(async () => dialogs.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
   expect(dialogs.children).toHaveLength(1)
   expect(dialogs.textContent).toContain(user.email)
-  expect(dialogs.textContent).toContain('进入管理后台')
+  expect(dialogs.querySelector('nav')?.textContent).toContain('管理后台')
+  expect(dialogs.querySelector('section[aria-label="账号"]')?.textContent).not.toContain('管理后台')
   expect(useAccount.getState().session).toEqual(session)
   expect(app.hasAttribute('inert')).toBe(true)
 })
@@ -124,7 +129,7 @@ it('Header 在设置右侧显示登录注册入口，API 快捷入口仅在登�
   expect(dialogs.querySelector('[aria-label="API URL"]')).not.toBeNull()
 })
 
-it.each(['api', 'agent', 'sync', 'data'] as const)('未登录时隐藏私有设置，%s 快捷入口回到账号', async (tab) => {
+it.each(['credits', 'api', 'agent', 'sync', 'data'] as const)('未登录时隐藏私有设置，%s 快捷入口回到账号', async (tab) => {
   await act(async () => {
     useStore.getState().setShowSettings(true, tab)
     root.render(<SettingsModal />)
@@ -133,6 +138,7 @@ it.each(['api', 'agent', 'sync', 'data'] as const)('未登录时隐藏私有设�
   expect(dialogs.querySelector('section[aria-label="账号"]')).not.toBeNull()
   expect(dialogs.querySelector('input')).toBeNull()
   expect(dialogs.querySelector('nav button svg circle')).not.toBeNull()
+  expect(dialogs.querySelector('nav [role="separator"]')).toBeNull()
 })
 
 it('网站设置加载期间不会展示未登录用户的私有配置', async () => {
@@ -163,6 +169,75 @@ it('登录后恢复私有设置，在配置页退出账号时立即回到账号'
   expect(dialogs.querySelector('[aria-label="API URL"]')).toBeNull()
   expect(dialogs.textContent).toContain('请登录或注册')
   expect(dialogs.querySelectorAll('nav button')).toHaveLength(4)
+})
+
+it.each(['user', 'admin'] as const)('账号下方显示积分，关于后显示已登录操作并用分隔线隔开：%s', async (role) => {
+  await act(async () => {
+    useAccount.getState().setSession({ ...session, user: { ...user, role } })
+    useStore.getState().setShowSettings(true)
+    root.render(<SettingsModal />)
+  })
+  const labels = Array.from(dialogs.querySelectorAll('nav button')).map((button) => button.textContent)
+  expect(labels.slice(0, 2)).toEqual(['账号', '积分'])
+  expect(labels.slice(role === 'admin' ? -3 : -2)).toEqual(role === 'admin' ? ['关于', '管理后台', '退出登录'] : ['关于', '退出登录'])
+  const separators = dialogs.querySelectorAll('nav [role="separator"]')
+  expect(separators).toHaveLength(1)
+  expect(separators[0].previousElementSibling?.textContent).toBe('关于')
+  expect(separators[0].nextElementSibling?.textContent).toBe(role === 'admin' ? '管理后台' : '退出登录')
+  const account = dialogs.querySelector('section[aria-label="账号"]')!
+  expect(account.textContent).not.toContain('积分余额')
+  expect(account.textContent).not.toContain('退出登录')
+  expect(vi.mocked(fetch).mock.calls.some(([url]) => url === '/api/account/credits')).toBe(false)
+  await act(async () => Array.from(dialogs.querySelectorAll<HTMLButtonElement>('nav button')).find((button) => button.textContent === '积分')!.click())
+  expect(dialogs.querySelector('section[aria-label="积分"]')?.textContent).toContain('积分余额')
+  expect(dialogs.querySelector('section[aria-label="账号"]')).toBeNull()
+  expect(dialogs.querySelector('nav button[aria-current="page"]')?.textContent).toBe('积分')
+  act(() => useAccount.getState().setSession(null))
+  expect(Array.from(dialogs.querySelectorAll('nav button')).map((button) => button.textContent)).toEqual(['账号', '习惯配置', '外观配置', '关于'])
+  expect(dialogs.querySelector('section[aria-label="积分"]')).toBeNull()
+  expect(dialogs.querySelector('nav [role="separator"]')).toBeNull()
+  expect(dialogs.textContent).toContain('请登录或注册')
+})
+
+it('侧栏退出登录保存配置草稿，请求期间阻止重复操作，退出后隐藏私有入口', async () => {
+  await act(async () => {
+    useAccount.getState().setSession(session)
+    useStore.getState().setShowSettings(true, 'api')
+    root.render(<SettingsModal />)
+  })
+  editInput(dialogs.querySelector<HTMLInputElement>('input[aria-label="API URL"]')!, 'https://configured.example.com/v1')
+  let complete!: (response: Response) => void
+  vi.mocked(fetch).mockReturnValueOnce(new Promise<Response>((resolve) => { complete = resolve }))
+  const logout = Array.from(dialogs.querySelectorAll<HTMLButtonElement>('nav button')).find((button) => button.textContent === '退出登录')!
+  act(() => { logout.click(); logout.click() })
+  expect(logout.disabled).toBe(true)
+  expect(Array.from(dialogs.querySelectorAll<HTMLButtonElement>('nav button')).find((button) => button.textContent === '管理后台')?.disabled).toBe(true)
+  const settings = useStore.getState().settings
+  expect(settings.profiles.find((profile) => profile.id === settings.activeProfileId)?.baseUrl).toBe('https://configured.example.com/v1')
+  expect(vi.mocked(fetch).mock.calls.filter(([url]) => url === '/api/auth/logout')).toHaveLength(1)
+  expect(fetch).toHaveBeenLastCalledWith('/api/auth/logout', expect.objectContaining({ body: '{}', headers: expect.objectContaining({ 'X-CSRF-Token': session.csrfToken }) }))
+  await act(async () => complete(Response.json({ ok: true })))
+  expect(useAccount.getState().session?.user).toBeNull()
+  expect(dialogs.querySelector('input[aria-label="API URL"]')).toBeNull()
+  expect(Array.from(dialogs.querySelectorAll('nav button')).map((button) => button.textContent)).toEqual(['账号', '习惯配置', '外观配置', '关于'])
+})
+
+it('侧栏管理后台保存配置草稿并关闭设置，后台内仍提供入口', async () => {
+  await act(async () => {
+    useAccount.getState().setSession(session)
+    useStore.getState().setShowSettings(true, 'api')
+    root.render(<SettingsModal />)
+  })
+  editInput(dialogs.querySelector<HTMLInputElement>('input[aria-label="API URL"]')!, 'https://admin.example.com/v1')
+  act(() => Array.from(dialogs.querySelectorAll<HTMLButtonElement>('nav button')).find((button) => button.textContent === '管理后台')!.click())
+  expect(useStore.getState().showSettings).toBe(false)
+  expect(useAppPage.getState().page).toBe('admin')
+  expect(window.location.pathname).toBe('/admin')
+  const settings = useStore.getState().settings
+  expect(settings.profiles.find((profile) => profile.id === settings.activeProfileId)?.baseUrl).toBe('https://admin.example.com/v1')
+  expect(dialogs.children).toHaveLength(0)
+  await act(async () => useStore.getState().setShowSettings(true))
+  expect(dialogs.querySelector('nav')?.textContent).toContain('管理后台')
 })
 
 it('登录和注册共用弹窗，注册请求期间阻止关闭，成功后关闭弹窗', async () => {
@@ -230,6 +305,7 @@ it('账号设置验证邮箱，验证弹窗绑定已登录邮箱并携带 CSRF�
   let verified = false
   useSiteSettings.setState({ settings: { ...site, emailEnabled: true } })
   vi.mocked(fetch).mockImplementation(async (url) => {
+    if (url === '/api/account/credits') return Response.json(credits)
     if (url === '/api/auth/email') return Response.json({ verified, available: true })
     if (url === '/api/auth/email/verify') verified = true
     return Response.json({ ok: true })
@@ -283,7 +359,7 @@ it('用户编辑在弹窗中进行，取消保留列表，保存自身名称更�
       updated = { ...user, name: '新名称' }
       return Response.json(updated)
     }
-    return Response.json({ items: [updated], total: 1, page: 1, pageSize: 20 })
+    return Response.json({ items: [{ ...updated, balance: 25 }], total: 1, page: 1, pageSize: 20 })
   })
   const changeSession = vi.fn()
   await act(async () => root.render(<UserManagement session={session} refresh={0} onSessionChange={changeSession} />))
@@ -343,7 +419,7 @@ it('账号连接与退出失败使用共享 Toast，保留已登录账号', asyn
 
 it('用户列表可快捷停用和启用，请求期间阻止重复操作并禁止停用自己', async () => {
   let updated: AccountUser = { ...user, id: 'member', email: 'member@example.com', role: 'user' }
-  vi.mocked(fetch).mockImplementation(async () => Response.json({ items: [user, updated], total: 2, page: 1, pageSize: 20 }))
+  vi.mocked(fetch).mockImplementation(async () => Response.json({ items: [{ ...user, balance: 0 }, { ...updated, balance: 25 }], total: 2, page: 1, pageSize: 20 }))
   await act(async () => root.render(<UserManagement session={session} refresh={0} onSessionChange={vi.fn()} />))
   const own = app.querySelector<HTMLButtonElement>(`button[aria-label="停用 ${user.email}"]`)!
   expect(own.disabled).toBe(true)
@@ -361,6 +437,7 @@ it('用户列表可快捷停用和启用，请求期间阻止重复操作并禁�
   const enable = app.querySelector<HTMLButtonElement>('button[aria-label="启用 member@example.com"]')!
   expect(enable.disabled).toBe(false)
   expect(enable.closest('tr')?.textContent).toContain('停用')
+  expect(enable.closest('tr')?.children[4].textContent).toBe('25')
   updated = { ...updated, status: 'active' }
   vi.mocked(fetch).mockResolvedValueOnce(Response.json(updated))
   await act(async () => enable.click())
@@ -370,7 +447,7 @@ it('用户列表可快捷停用和启用，请求期间阻止重复操作并禁�
 
 it('快捷停用失败保留用户状态并显示服务端错误', async () => {
   const member: AccountUser = { ...user, id: 'member', email: 'member@example.com' }
-  vi.mocked(fetch).mockResolvedValue(Response.json({ items: [member], total: 1, page: 1, pageSize: 20 }))
+  vi.mocked(fetch).mockResolvedValue(Response.json({ items: [{ ...member, balance: 25 }], total: 1, page: 1, pageSize: 20 }))
   await act(async () => root.render(<UserManagement session={session} refresh={0} onSessionChange={vi.fn()} />))
   const disable = app.querySelector<HTMLButtonElement>('button[aria-label="停用 member@example.com"]')!
   vi.mocked(fetch).mockResolvedValueOnce(Response.json({ error: 'last_admin' }, { status: 403 }))

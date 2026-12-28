@@ -5,6 +5,7 @@ import { hashPassword, normalizeEmail } from './auth.ts'
 import { inTransaction } from './database.ts'
 import { encryptSecret } from './secrets.ts'
 import { readSiteSettings } from './siteSettings.ts'
+import { MAX_CREDIT_CHANGE, readCreditSettings } from './credits.ts'
 
 export function registerAdminRoutes(app: Express, opts: { db: DatabaseSync; requireCsrf: RequestHandler; secretKey: Buffer }) {
   const db = opts.db
@@ -13,6 +14,7 @@ export function registerAdminRoutes(app: Express, opts: { db: DatabaseSync; requ
     const body = req.body
     const smtp = body?.smtp
     if (!body || typeof body.name !== 'string' || !body.name.trim() || body.name.trim().length > 80 || typeof body.allowRegistration !== 'boolean'
+      || !Number.isSafeInteger(body.dailyCredits) || body.dailyCredits < 0 || body.dailyCredits > MAX_CREDIT_CHANGE
       || !smtp || typeof smtp.host !== 'string' || smtp.host.length > 255 || (smtp.host && !/^[a-zA-Z0-9.:-]+$/.test(smtp.host))
       || !Number.isInteger(smtp.port) || smtp.port < 1 || smtp.port > 65535 || typeof smtp.secure !== 'boolean'
       || typeof smtp.username !== 'string' || smtp.username.length > 254 || typeof smtp.from !== 'string' || (smtp.from && !normalizeEmail(smtp.from))
@@ -28,6 +30,8 @@ export function registerAdminRoutes(app: Express, opts: { db: DatabaseSync; requ
     }
     const encrypted = smtp.password ? encryptSecret(smtp.password, opts.secretKey) : null
     inTransaction(db, () => {
+      const previousCredits = readCreditSettings(db).dailyCredits
+      db.prepare("INSERT INTO app_meta VALUES ('daily_credits', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(String(body.dailyCredits))
       db.prepare("INSERT INTO app_meta VALUES ('email_verification_required', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(String(requireEmailVerification))
       db.prepare(`UPDATE site_settings SET name = ?, allow_registration = ?,
         smtp_host = ?, smtp_port = ?, smtp_secure = ?, smtp_username = ?, smtp_from = ?,
@@ -35,6 +39,7 @@ export function registerAdminRoutes(app: Express, opts: { db: DatabaseSync; requ
         body.name.trim(), Number(body.allowRegistration), smtp.host.trim(), smtp.port, Number(smtp.secure), smtp.username.trim(), smtp.from.trim(), Number(Boolean(smtp.clearPassword)), encrypted, encrypted,
       )
       db.prepare('INSERT INTO audit_logs (actor_id, action, ip, created_at, target) VALUES (?, ?, ?, ?, ?)').run((res.locals.user as AccountUser).id, 'site.update', req.ip ?? 'unknown', Date.now(), body.name.trim())
+      if (previousCredits !== body.dailyCredits) db.prepare('INSERT INTO audit_logs (actor_id, action, ip, created_at, target) VALUES (?, ?, ?, ?, ?)').run((res.locals.user as AccountUser).id, 'credit.settings', req.ip ?? 'unknown', Date.now(), String(body.dailyCredits))
     })
     res.json(readSiteSettings(db))
   })

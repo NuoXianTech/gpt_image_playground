@@ -59,6 +59,26 @@ export function openDatabase(path: string) {
         PRAGMA user_version = 1;
       `)
     })
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS credit_balances (
+        user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        balance INTEGER NOT NULL CHECK (balance >= 0)
+      );
+      CREATE TABLE IF NOT EXISTS credit_entries (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        amount INTEGER NOT NULL,
+        balance_after INTEGER NOT NULL CHECK (balance_after >= 0),
+        kind TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        actor_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+        request_id TEXT NOT NULL UNIQUE,
+        checkin_date TEXT,
+        created_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS credit_entries_user ON credit_entries(user_id, id DESC);
+      CREATE UNIQUE INDEX IF NOT EXISTS credit_entries_checkin ON credit_entries(user_id, checkin_date) WHERE checkin_date IS NOT NULL;
+    `)
     return db
   } catch (err) {
     db.close()
