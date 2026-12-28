@@ -7,6 +7,7 @@
 - React 19 + Vite + TypeScript 前端应用，使用 Zustand 状态管理、Tailwind CSS 样式。
 - 源码在 `src/`，构建产物由 Vite 生成，不要手动编辑 `dist/`。
 - 项目仅提供 Web 应用，使用浏览器存储和下载 API。
+- 管理后台位于 `src/components/admin/`，TypeScript 后端位于 `server/`，使用 Express 和 Node.js 24 内置 SQLite；`npm run dev` 在一个 Node 进程中挂载 Vite，`npm start` 提供构建产物和接口。
 - 包管理器为 npm（有 `package-lock.json`），不要使用 yarn 或 pnpm。
 
 ## 常用命令
@@ -15,12 +16,15 @@
 |------|------|
 | 安装依赖 | `npm install` |
 | 开发服务器 | `npm run dev` |
+| 仅前端开发 | `npm run dev:web` |
+| 生产服务 | `npm start` |
 | 构建 | `npm run build` |
 | 运行测试 | `npm test` |
 | 监听测试 | `npm run test:watch` |
 | 生成第三方许可清单 | `npm run notices` |
 
 - 测试使用 Vitest，已有多个 `*.test.ts` 文件。
+- `server/web.test.ts` 验证生产入口，运行测试前需要 `npm run build` 生成前后端构建产物。
 - 不要新增 lint/formatter 配置文件，除非明确要求。
 - 测试在本地运行，不添加 push 或 PR 触发的 CI 测试工作流。
 - 换行遵循 `.gitattributes`：通常使用 LF，PowerShell 脚本使用 CRLF。
@@ -182,7 +186,7 @@ else params = baseParams
 - 英文配置名、选项与设置路径强调与中文 `「...」` 对应：在确认弹窗（`renderMessage`）中用 `**...**` 或 `“...”` 保持加粗，在公告、Toast、气泡与设置说明等纯文本中使用英文弯引号 `“...”`（如 `“Settings → API configuration”`）。
 - 界面提供给用户复制给外部 LLM 的提示词（如 `src/lib/settingsCustomProvider.ts` 中的自定义服务商提示词）按当前界面语言维护中英文版本，并同步更新 `docs/custom-provider-llm-prompt.md` 与 `docs/custom-provider-llm-prompt.en.md`。
 - 面向本仓库开发者的工作区 Skill 统一存放在 `.agents/skills/`。
-- `README.md` 保持简体中文为默认并在顶部保留英文切换链接，功能或配置变更时同步更新 `README.en.md`。
+- `README.md` 使用简体中文，功能或配置变更时同步更新。
 - `public/announcements.json` 新增公告时同步补充 `locales.en`（媒体 HTML 含文字时同步提供英文版）。
 
 ## 发布版本升级

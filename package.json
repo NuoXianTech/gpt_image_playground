@@ -4,19 +4,25 @@
   "version": "0.10.9",
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "node --env-file-if-exists=.env.local server/index.ts --dev",
+    "dev:web": "vite",
+    "start": "node --env-file-if-exists=.env.local build/server/index.js",
     "mock:api": "node scripts/mock-image-api.mjs",
-    "build": "tsc -b && vite build",
+    "build": "tsc -b && tsc -p tsconfig.server.json && vite build",
     "deploy:cf": "npm run build && wrangler deploy",
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
     "notices": "node scripts/build-notices.mjs"
   },
+  "engines": {
+    "node": ">=24.0.0"
+  },
   "dependencies": {
     "@fal-ai/client": "^1.10.0",
     "@streamdown/math": "^1.0.2",
     "core-js": "^3.49.0",
+    "express": "^5.3.0",
     "fflate": "^0.8.3",
     "i18next": "^27.2.12",
     "katex": "^0.18.2",
@@ -34,6 +40,8 @@
     "katex": "$katex"
   },
   "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/node": "^24.19.5",
     "@types/react": "^19.1.2",
     "@types/react-dom": "^19.1.2",
     "@vitejs/plugin-react": "^4.4.1",

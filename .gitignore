@@ -1,5 +1,7 @@
 node_modules/
 dist/
+build/
+data/
 dev-proxy.config.json
 .wrangler/
 .env.local

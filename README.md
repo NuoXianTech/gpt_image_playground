@@ -10,7 +10,7 @@
 [![React](https://img.shields.io/badge/React-19-20232A?style=flat-square&logo=react&logoColor=61DAFB)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 
-简体中文 | [English](README.en.md)
+简体中文
 
 **支持 GPT Image、Gemini（Nano Banana）、Grok 和 Seedream 的图片生成与编辑工具**
 
@@ -135,7 +135,29 @@
 
 ## 🚀 部署与使用
 
-网页版可以部署到 Vercel、GitHub Pages、Cloudflare Workers 或任意静态文件服务器。
+生图页面可以部署到静态文件服务器；管理后台需要 Node.js 24 或更高版本，使用同一个 Node 进程提供网页与接口。
+
+### 管理后台
+
+后台入口为 `/admin`，支持管理员登录、退出、概览、用户列表和操作日志。
+
+```bash
+npm install
+npm run dev
+```
+
+开发地址为 `http://localhost:3000`。首次打开 `/admin`，填写邮箱和 12–128 字符的密码并登录，即可创建首个管理员。管理员初始化只执行一次，后续登录不会自动提升权限。
+
+生产环境运行：
+
+```bash
+npm run build
+npm start
+```
+
+复制 `.env.example` 为 `.env.local` 可调整监听地址、端口、网站来源地址和数据库路径。公网部署时，将 `APP_ORIGIN` 设置为实际 HTTPS 域名，并由反向代理提供 HTTPS；`TRUST_PROXY` 仅填写实际代理的 IP 或网段（逗号分隔），用于识别访客地址和登录限流。数据库默认位于 `data/playground.sqlite`，升级程序时保留 `data/`。
+
+`npm run dev:web` 和下方的静态部署方式只提供生图页面。
 
 部署时可以通过环境变量 `VITE_DEFAULT_API_URL` 提供**预置配置**：部署端预先加入用户配置列表的 API 配置，格式与用户自建的配置相同，用户打开页面通常只需补充 API Key。
 
@@ -244,7 +266,7 @@ cp dev-proxy.config.example.json dev-proxy.config.json
 ```
 
 - 将 `dev-proxy.config.json` 中的 `target` 设为完整的 API 基础地址。代理不会自动补 `/v1`，OpenAI 兼容接口通常要写到版本前缀，如 `https://api.example.com/v1`；New API 填站点地址即可。
-- 重启开发服务器，在 **「设置 → API 配置」** 中开启“API 代理”，请求会按 `http://localhost:5173/api-proxy/... -> target/...` 转发。
+- 重启开发服务器，在 **「设置 → API 配置」** 中开启“API 代理”，请求会按 `http://localhost:3000/api-proxy/... -> target/...` 转发。
 - 仅在 `npm run dev` 时生效，不影响构建产物。
 
 **4. 本地故障模拟 API（可选）**

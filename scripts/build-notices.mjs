@@ -40,7 +40,7 @@ section('Lobe Icons（设置中 Claude Code、Codex 的图标）', [
   read('third-party-licenses/LobeIcons-LICENSE.txt'),
 ].join('\n'))
 
-// 前端：生产依赖，同名同版本只列一次；许可原文取包目录中的全部许可文件（如 LICENSE-MIT 与 LICENSE-APACHE-2.0），不含 .spdx。
+// npm 生产依赖，同名同版本只列一次；许可原文取包目录中的全部许可文件（如 LICENSE-MIT 与 LICENSE-APACHE-2.0），不含 .spdx。
 // 包中没有许可文件时取 third-party-licenses/npm/<包名>.txt（@ 去掉，/ 换成 __），两处都没有则生成失败。
 const missing = []
 const tree = JSON.parse(execSync('npm ls --omit=dev --all --json --long', { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 }))
@@ -48,7 +48,7 @@ const npm = new Map()
 const walk = (deps) => {
   for (const [name, d] of Object.entries(deps ?? {})) {
     // 未安装的可选 peer 依赖没有版本，不随程序分发
-    if (!d.version || npm.has(`${name} ${d.version}`)) continue
+    if (!d.version || d.extraneous || npm.has(`${name} ${d.version}`)) continue
     const files = d.path && existsSync(d.path)
       ? readdirSync(d.path).filter((f) => /^(licen[cs]e|copying)([-_.].*)?$/i.test(f) && !/\.spdx$/i.test(f)).sort()
       : []
@@ -63,11 +63,11 @@ const walk = (deps) => {
 }
 walk(tree.dependencies)
 if (missing.length) {
-  console.error(`以下前端依赖的包中没有许可文件，请从上游仓库对应版本取许可原文（含版权行），放进 third-party-licenses/npm/，文件第一行注明来源 URL 与版本：\n${missing.map((m) => `  ${m}`).join('\n')}`)
+  console.error(`以下 npm 依赖的包中没有许可文件，请从上游仓库对应版本取许可原文（含版权行），放进 third-party-licenses/npm/，文件第一行注明来源 URL 与版本：\n${missing.map((m) => `  ${m}`).join('\n')}`)
   process.exit(1)
 }
-section(`前端依赖（共 ${npm.size} 个包）`, [...npm.keys()].sort().map((k) => npm.get(k)).join('\n\n'))
+section(`npm 依赖（共 ${npm.size} 个包）`, [...npm.keys()].sort().map((k) => npm.get(k)).join('\n\n'))
 
 mkdirSync('src/assets', { recursive: true })
 writeFileSync(OUT, `${parts.join('\n')}\n`)
-console.log(`已生成 ${OUT}：前端依赖 ${npm.size} 个。`)
+console.log(`已生成 ${OUT}：npm 依赖 ${npm.size} 个。`)
