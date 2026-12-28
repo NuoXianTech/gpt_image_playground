@@ -20,7 +20,7 @@ let app: HTMLDivElement
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   setLanguage('zh-CN')
-  settings = { name: 'Site', allowRegistration: true, emailEnabled: true, requireEmailVerification: false, dailyCredits: 10, preferredChannelId: '', availableConfigurations: [{ id: 'first', name: '配置一' }, { id: 'second', name: '配置二' }], smtp: { host: 'smtp.example.com', port: 587, secure: false, username: 'mail-user', from: 'sender@example.com', hasPassword: true } }
+  settings = { name: 'Site', allowRegistration: true, emailEnabled: true, requireEmailVerification: false, dailyCredits: 10, generationConcurrency: 16, userGenerationConcurrency: 4, preferredChannelId: '', availableConfigurations: [{ id: 'first', name: '配置一' }, { id: 'second', name: '配置二' }], smtp: { host: 'smtp.example.com', port: 587, secure: false, username: 'mail-user', from: 'sender@example.com', hasPassword: true } }
   vi.stubGlobal('fetch', vi.fn(async (url, opts) => {
     if (url === '/api/admin/mail/test') return Response.json({ ok: true })
     if (opts?.method === 'POST') settings = { ...JSON.parse(opts.body as string), emailEnabled: true }
@@ -46,6 +46,28 @@ function editInput(input: HTMLInputElement, value: string) {
     input.dispatchEvent(new Event('input', { bubbles: true }))
   })
 }
+
+it('生图并发复用有界输入，越界恢复原值，两个上限随网站设置保存', async () => {
+  await act(async () => root.render(<SiteSettingsTab session={session} refresh={0} onSessionChange={vi.fn()} />))
+  const total = app.querySelector<HTMLInputElement>('input[aria-label="全站生图并发"]')!
+  const personal = app.querySelector<HTMLInputElement>('input[aria-label="单用户生图并发"]')!
+  expect(total.value).toBe('16')
+  expect(personal.value).toBe('4')
+  expect(total.classList.contains('input-field')).toBe(true)
+  editInput(total, '0')
+  act(() => total.blur())
+  expect(total.value).toBe('16')
+  editInput(personal, '1001')
+  act(() => personal.blur())
+  expect(personal.value).toBe('4')
+  editInput(total, '2')
+  act(() => total.blur())
+  editInput(personal, '1')
+  act(() => personal.blur())
+  await act(async () => app.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+  expect(JSON.parse(vi.mocked(fetch).mock.calls.find(([, opts]) => opts?.method === 'POST')![1]!.body as string)).toMatchObject({ generationConcurrency: 2, userGenerationConcurrency: 1 })
+  expect(app.textContent).toContain('已保存')
+})
 
 it('首选配置复用设置下拉框，选择后随网站设置保存', async () => {
   await act(async () => root.render(<SiteSettingsTab session={session} refresh={0} onSessionChange={vi.fn()} />))

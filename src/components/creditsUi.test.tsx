@@ -23,7 +23,7 @@ beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   setLanguage('zh-CN')
   account = { balance: 25, dailyCredits: 10, timeZone: 'Asia/Shanghai', checkedIn: false, today: '2026-12-28', nextCheckinAt: Date.now() + 60000 }
-  member = { ...session.user!, id: 'member', email: 'member@example.com', role: 'user', balance: 25 }
+  member = { ...session.user!, id: 'member', email: 'member@example.com', role: 'user', balance: 25, generationConcurrency: null }
   vi.stubGlobal('fetch', vi.fn(async (url) => {
     if (String(url).includes('/entries')) return Response.json({ items: [{ id: 1, userId: 'member', userEmail: member.email, actorEmail: session.user!.email, amount: 25, balanceAfter: 25, kind: 'adjustment', reason: '活动奖励', createdAt: 1 }], page: 1, pageSize: 20, total: 1 })
     if (String(url).startsWith('/api/admin/users?')) return Response.json({ items: [member], page: 1, pageSize: 20, total: 1 })
@@ -101,7 +101,7 @@ it('重复签到后刷新状态，关闭签到时保留两个选项卡并隐藏�
   await act(async () => app.querySelectorAll<HTMLButtonElement>('[role="tab"]')[1].click())
   expect(app.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe('积分流水')
   expect(app.textContent).toContain('活动奖励')
-  expect(app.textContent).not.toContain('积分余额')
+  expect(app.textContent).toContain('积分余额')
 })
 
 it('后台调整积分使用弹窗，失败保留输入，重试复用请求 ID，成功刷新列表', async () => {

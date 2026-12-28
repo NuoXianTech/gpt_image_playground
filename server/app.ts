@@ -224,6 +224,21 @@ export function createApp(opts: { db: DatabaseSync; origin: string; trustedProxi
     res.clearCookie(COOKIE_NAME, cookieOptions).json({ ok: true })
   })
 
+  app.post('/api/account/profile', requireAuth, requireCsrf, (req, res) => {
+    const body = req.body
+    if (!body || typeof body.name !== 'string' || !body.name.trim() || body.name.trim().length > 80 || Object.keys(body).some((key) => key !== 'name')) {
+      res.status(400).json({ error: 'invalid_input' })
+      return
+    }
+    const user = res.locals.user as AccountUser
+    const name = body.name.trim()
+    inTransaction(db, () => {
+      db.prepare('UPDATE users SET name = ? WHERE id = ?').run(name, user.id)
+      db.prepare('INSERT INTO audit_logs (actor_id, action, ip, created_at, target) VALUES (?, ?, ?, ?, ?)').run(user.id, 'user.update', req.ip ?? 'unknown', Date.now(), user.email)
+    })
+    res.json({ ...user, name })
+  })
+
   registerManagedGenerationRoutes(app, { db, requireAuth, requireAdmin, requireCsrf, secretKey })
   app.use('/api/admin', requireAuth, requireAdmin)
   registerEmailRoutes(app, { db, secretKey, requireAuth, requireCsrf })
@@ -257,7 +272,8 @@ export function createApp(opts: { db: DatabaseSync; origin: string; trustedProxi
       const values = where ? Array(2).fill(`%${search!.replace(/[\\%_]/g, '\\$&')}%`) as string[] : []
       const count = db.prepare(`SELECT COUNT(*) AS total FROM ${table}${where}`).get(...values) as { total: number }
       const items = name === 'users'
-        ? db.prepare(`SELECT ${USER_COLUMNS}, COALESCE((SELECT balance FROM credit_balances WHERE user_id = users.id), 0) AS balance
+        ? db.prepare(`SELECT ${USER_COLUMNS}, COALESCE((SELECT balance FROM credit_balances WHERE user_id = users.id), 0) AS balance,
+          CAST((SELECT value FROM app_meta WHERE key = 'user_generation_concurrency:' || users.id) AS INTEGER) AS generationConcurrency
           FROM users${where} ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`).all(...values, pageSize, (page - 1) * pageSize)
         : db.prepare(`SELECT a.id, u.email AS actorEmail, a.action, a.ip, a.created_at AS createdAt, a.target
           FROM audit_logs a LEFT JOIN users u ON u.id = a.actor_id

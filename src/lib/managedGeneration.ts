@@ -148,6 +148,7 @@ export async function fetchManagedGeneration(url: URL, init: RequestInit): Promi
       throw new ManagedGenerationPendingError(adminErrorMessage(new AdminApiError('unauthorized', 401)))
     }
     const body = await res.json().catch(() => null) as { error?: string } | null
+    if (res.status === 429 && (body?.error === 'generation_concurrency_limit' || body?.error === 'generation_user_concurrency_limit')) throw new Error(adminErrorMessage(new AdminApiError(body.error, res.status)))
     if (res.status === 408 || res.status === 429 || res.status >= 500) throw new ManagedGenerationPendingError(adminErrorMessage(new AdminApiError('server_error', res.status)))
     throw new Error(adminErrorMessage(new AdminApiError(body?.error ?? 'generation_failed', res.status)))
   }

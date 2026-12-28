@@ -41,6 +41,15 @@ export function UserIcon(props: SVGProps<SVGSVGElement>) {
   )
 }
 
+export function CreditsIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24" {...props}>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 7v10m-3-8h4a2 2 0 010 4h-2a2 2 0 000 4h4" />
+    </svg>
+  )
+}
+
 export function CloseIcon(props: SVGProps<SVGSVGElement>) {
   return (
     <svg fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24" {...props}>

@@ -115,6 +115,12 @@ export default function SiteSettingsTab({ session, refresh, onSessionChange }: {
             <SettingRow label={t('admin.site.requireEmailVerification')} control={<Switch checked={settings.requireEmailVerification} onChange={(checked) => { setSettings({ ...settings, requireEmailVerification: checked }); setDirty(true); setSaved(false) }} label={t('admin.site.requireEmailVerification')} disabled={busy} />} />
             <SettingRow label={t('credits.dailyCredits')} description={t('credits.dailyHint')} control={<div className="w-28"><BoundedNumberInput label={t('credits.dailyCredits')} value={settings.dailyCredits} min={0} max={1000000} onCommit={(dailyCredits) => { setSettings({ ...settings, dailyCredits }); setDirty(true); setSaved(false) }} className={SETTING_NUMBER_SM_CLASS} /></div>} />
           </div>
+          <div className={`${SETTING_CARD_CLASS} space-y-4`}>
+            <h3 className="font-semibold">{t('admin.site.generationLimits')}</h3>
+            <p className="text-sm leading-relaxed text-fg-muted">{t('admin.site.generationLimitsHint')}</p>
+            <SettingRow label={t('admin.site.generationConcurrency')} control={<div className="w-28"><BoundedNumberInput label={t('admin.site.generationConcurrency')} value={settings.generationConcurrency} min={1} max={1000} onCommit={(generationConcurrency) => { setSettings({ ...settings, generationConcurrency }); setDirty(true); setSaved(false) }} className={SETTING_NUMBER_SM_CLASS} /></div>} />
+            <SettingRow label={t('admin.site.userGenerationConcurrency')} control={<div className="w-28"><BoundedNumberInput label={t('admin.site.userGenerationConcurrency')} value={settings.userGenerationConcurrency} min={1} max={1000} onCommit={(userGenerationConcurrency) => { setSettings({ ...settings, userGenerationConcurrency }); setDirty(true); setSaved(false) }} className={SETTING_NUMBER_SM_CLASS} /></div>} />
+          </div>
           <div className={SETTING_CARD_CLASS}>
             <h3 className="font-semibold">{t('admin.site.smtp')}</h3>
             <p className="mt-2 text-sm leading-relaxed text-fg-muted">{t('admin.site.smtpHint')}</p>

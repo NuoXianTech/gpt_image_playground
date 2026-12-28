@@ -114,7 +114,8 @@
     },
     "errors": {
       "generation_unconfirmed": "The result is unconfirmed. Credits are held; contact an administrator.",
-      "generation_pending_limit": "Too many pending tasks. Wait for completion or contact an administrator.",
+      "generation_concurrency_limit": "The site generation limit is reached; this request was not charged. Try again later.",
+      "generation_user_concurrency_limit": "Your generation limit is reached; this request was not charged. Wait for completion or contact an administrator.",
       "generation_result_unavailable": "An administrator confirmed the charge, but the image result is unavailable. Contact an administrator.",
       "generation_unavailable": "This configuration or model is disabled. Select another model",
       "generation_pending": "This generation is being processed. Check again later",
@@ -141,7 +142,7 @@
       "email_taken": "This email is registered. Sign in instead.",
       "bootstrap_required": "Create the administrator through the first sign-in",
       "last_admin": "Keep at least one active administrator",
-      "cannot_modify_self": "You can only edit your own display name",
+      "cannot_modify_self": "You can only edit your own display name and generation concurrency",
       "not_found": "Record not found",
       "duplicate_model": "This model ID already exists in the configuration",
       "model_list_failed": "Could not fetch models. Check the configuration URL, key and network, then try again"
@@ -220,9 +221,14 @@
       "newPassword": "Reset password",
       "passwordHint": "Leave blank to keep; 12–128 characters",
       "accessHint": "Changing access or resetting a password signs the user out.",
-      "selfHint": "You can only edit your own display name."
+      "selfHint": "You can edit your own display name and generation concurrency.",
+      "generationConcurrencyHint": "Set to 0 to use the site's per-user limit. A specified value overrides that limit and remains subject to the site-wide limit."
     },
     "site": {
+      "generationLimits": "Generation concurrency",
+      "generationLimitsHint": "Applies to site configurations and counts requests. Async and unconfirmed tasks occupy slots. New requests are rejected without a charge when a limit is reached. Changes apply immediately; submitted tasks continue running.",
+      "generationConcurrency": "Site generation concurrency",
+      "userGenerationConcurrency": "Per-user generation concurrency",
       "preferredConfiguration": "Preferred configuration",
       "autoConfiguration": "First available configuration",
       "name": "Site name",
@@ -1957,6 +1963,11 @@
   },
   "account": {
     "title": "Account",
+    "nickname": "Nickname",
+    "editNickname": "Edit nickname",
+    "nicknameRequired": "Enter a nickname",
+    "nicknameLength": "Nicknames can contain up to 80 characters",
+    "generationConcurrency": "Generation concurrency",
     "description": "Sign in to use account features",
     "register": "Register",
     "loginOrRegister": "Sign in / Register",

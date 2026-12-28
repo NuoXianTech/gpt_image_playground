@@ -9,6 +9,7 @@ import type { AccountSession, AccountUser } from '../types'
 import { useAccount } from '../lib/account'
 import { useAppPage } from '../lib/appNavigation'
 import { useSiteSettings } from '../lib/siteSettings'
+import { buildExportZip, readExportZip } from '../lib/exportZip'
 import { useStore } from '../store'
 import AuthModal from './AuthModal'
 import Header from './Header'
@@ -31,7 +32,7 @@ let dialogs: HTMLDivElement
 
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
-  vi.stubGlobal('fetch', vi.fn(async (url) => Response.json(url === '/api/account/credits' ? credits : site)))
+  vi.stubGlobal('fetch', vi.fn(async (url) => Response.json(url === '/api/account/credits' ? credits : url === '/api/account/generation' ? { generationConcurrency: 4 } : site)))
   window.history.replaceState(null, '', '/')
   useAccount.setState({ ...initialAccount, ready: true, session: { user: null, csrfToken: null, bootstrapRequired: false } }, true)
   useSiteSettings.setState({ settings: site })
@@ -353,10 +354,10 @@ it.each([
 })
 
 it('用户编辑在弹窗中进行，取消保留列表，保存自身名称更新共享会话', async () => {
-  let updated = user
+  let updated = { ...user, generationConcurrency: null }
   vi.mocked(fetch).mockImplementation(async (_input, opts) => {
     if (opts?.method === 'POST') {
-      updated = { ...user, name: '新名称' }
+      updated = { ...user, name: '新名称', generationConcurrency: null }
       return Response.json(updated)
     }
     return Response.json({ items: [{ ...updated, balance: 25 }], total: 1, page: 1, pageSize: 20 })
@@ -382,6 +383,131 @@ it('用户编辑在弹窗中进行，取消保留列表，保存自身名称更�
   expect(dialogs.children).toHaveLength(0)
   expect(app.querySelector('tbody')?.textContent).toContain('新名称')
   expect(fetch).toHaveBeenCalledWith('/api/admin/users/admin', expect.objectContaining({ headers: expect.objectContaining({ 'X-CSRF-Token': session.csrfToken }) }))
+})
+
+it('用户编辑可指定和清除生图并发，复用有界输入且失败时保留填写值', async () => {
+  let member = { ...user, id: 'member', role: 'user' as const, generationConcurrency: null as number | null }
+  vi.mocked(fetch).mockImplementation(async (_url, opts) => {
+    if (opts?.method === 'POST') member = { ...member, ...JSON.parse(opts.body as string) }
+    return Response.json(opts?.method === 'POST' ? member : { items: [{ ...member, balance: 25 }], total: 1, page: 1, pageSize: 20 })
+  })
+  await act(async () => root.render(<UserManagement session={session} refresh={0} onSessionChange={vi.fn()} />))
+  const edit = Array.from(app.querySelectorAll('button')).find((button) => button.textContent === '编辑')!
+  act(() => edit.click())
+  const input = dialogs.querySelector<HTMLInputElement>('input[aria-label="生图并发"]')!
+  expect(input.value).toBe('0')
+  expect(input.classList.contains('input-field')).toBe(true)
+  editInput(input, '1001')
+  act(() => input.blur())
+  expect(input.value).toBe('0')
+  editInput(input, '8')
+  act(() => input.blur())
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json({ error: 'server_error' }, { status: 500 }))
+  await act(async () => dialogs.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+  expect(input.value).toBe('8')
+  expect(useStore.getState().toast?.message).toBe('服务暂时不可用，请稍后重试')
+  await act(async () => dialogs.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+  expect(member.generationConcurrency).toBe(8)
+  act(() => edit.click())
+  const saved = dialogs.querySelector<HTMLInputElement>('input[aria-label="生图并发"]')!
+  expect(saved.value).toBe('8')
+  editInput(saved, '0')
+  act(() => saved.blur())
+  await act(async () => dialogs.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+  expect(member.generationConcurrency).toBeNull()
+})
+
+it('账号只显示有效个人并发，重新聚焦时刷新，管理数据不随配置导出', async () => {
+  let generationConcurrency = 6
+  vi.mocked(fetch).mockImplementation(async (url) => Response.json(url === '/api/account/generation' ? { generationConcurrency } : site))
+  await act(async () => {
+    useAccount.getState().setSession({ ...session, user: { ...user, generationConcurrency: 6 } } as AccountSession)
+    useStore.getState().setShowSettings(true, 'account')
+    root.render(<SettingsModal />)
+  })
+  const account = dialogs.querySelector('section[aria-label="账号"]')!
+  const label = Array.from(account.querySelectorAll('span')).find((el) => el.textContent === '生图并发')!
+  expect(label.nextElementSibling?.textContent).toBe('6')
+  expect(account.textContent).not.toContain('全站')
+  generationConcurrency = 4
+  await act(async () => window.dispatchEvent(new Event('focus')))
+  expect(label.nextElementSibling?.textContent).toBe('4')
+  const { bytes } = await buildExportZip({
+    options: { exportConfig: true }, exportedAt: Date.now(), settings: useStore.getState().settings,
+    tasks: [], images: [], thumbnailsByImageId: new Map(), favoriteCollections: [], defaultFavoriteCollectionId: null, agentConversations: [],
+  })
+  const exported = JSON.stringify((await readExportZip(bytes)).manifest)
+  for (const key of ['generationConcurrency', 'userGenerationConcurrency', 'csrfToken', user.email]) expect(exported).not.toContain(key)
+  await act(async () => useAccount.getState().setSession(null))
+  expect(dialogs.textContent).not.toContain('生图并发')
+})
+
+it('账号使用头像和分隔信息行，昵称图标打开复用弹窗，取消与失败保留资料，保存更新共享会话', async () => {
+  await act(async () => {
+    useAccount.getState().setSession(session)
+    useStore.getState().setShowSettings(true, 'account')
+    root.render(<SettingsModal />)
+  })
+  const account = dialogs.querySelector('section[aria-label="账号"]')!
+  expect(account.querySelector('dl')).toBeNull()
+  expect(account.querySelector('h3')?.textContent).toBe(user.name)
+  expect(account.querySelector('svg[aria-hidden="true"] circle')).not.toBeNull()
+  const edit = account.querySelector<HTMLButtonElement>('button[aria-label="修改昵称"]')!
+  expect(edit.classList.contains('modal-close')).toBe(true)
+  expect(edit.hasAttribute('title')).toBe(false)
+  act(() => edit.click())
+  expect(dialogs.children).toHaveLength(2)
+  expect(dialogs.querySelector('h2')?.textContent).toBe('修改昵称')
+  expect(dialogs.firstElementChild?.hasAttribute('inert')).toBe(true)
+  const first = dialogs.querySelector<HTMLInputElement>('input[autocomplete="nickname"]')!
+  expect(first.value).toBe(user.name)
+  expect(document.activeElement).toBe(first)
+  editInput(first, '未保存')
+  act(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })))
+  expect(dialogs.children).toHaveLength(1)
+  expect(account.querySelector('h3')?.textContent).toBe(user.name)
+  act(() => edit.click())
+  const input = dialogs.querySelector<HTMLInputElement>('input[autocomplete="nickname"]')!
+  expect(input.value).toBe(user.name)
+  expect(input.required).toBe(false)
+  editInput(input, ' ')
+  await act(async () => dialogs.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+  expect(useStore.getState().toast?.message).toBe('请输入昵称')
+  expect(vi.mocked(fetch).mock.calls.some(([url]) => url === '/api/account/profile')).toBe(false)
+  editInput(input, ' 测试昵称 ')
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json({ error: 'server_error' }, { status: 500 }))
+  await act(async () => dialogs.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+  expect(input.value).toBe(' 测试昵称 ')
+  expect(account.querySelector('h3')?.textContent).toBe(user.name)
+  expect(useStore.getState().toast?.message).toBe('服务暂时不可用，请稍后重试')
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json({ ...user, name: '测试昵称' }))
+  await act(async () => dialogs.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+  expect(fetch).toHaveBeenCalledWith('/api/account/profile', expect.objectContaining({ body: JSON.stringify({ name: '测试昵称' }), headers: expect.objectContaining({ 'X-CSRF-Token': session.csrfToken }) }))
+  expect(dialogs.children).toHaveLength(1)
+  expect(account.querySelector('h3')?.textContent).toBe('测试昵称')
+  expect(useAccount.getState().session).toEqual({ ...session, user: { ...user, name: '测试昵称' } })
+})
+
+it('昵称保存期间切换账号，迟到结果不会覆盖新账号资料', async () => {
+  let finish!: (value: Response) => void
+  vi.mocked(fetch).mockImplementation(async (url) => {
+    if (url === '/api/account/profile') return new Promise<Response>((resolve) => { finish = resolve })
+    return Response.json({ generationConcurrency: 4 })
+  })
+  await act(async () => {
+    useAccount.getState().setSession(session)
+    useStore.getState().setShowSettings(true, 'account')
+    root.render(<SettingsModal />)
+  })
+  act(() => dialogs.querySelector<HTMLButtonElement>('button[aria-label="修改昵称"]')!.click())
+  editInput(dialogs.querySelector<HTMLInputElement>('input[autocomplete="nickname"]')!, '旧账号昵称')
+  await act(async () => dialogs.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+  const other = { ...session, user: { ...user, id: 'other', name: '另一个账号' } }
+  await act(async () => useAccount.getState().setSession(other))
+  await act(async () => finish(Response.json({ ...user, name: '旧账号昵称' })))
+  expect(useAccount.getState().session).toEqual(other)
+  expect(dialogs.children).toHaveLength(1)
+  expect(dialogs.querySelector('section[aria-label="账号"] h3')?.textContent).toBe('另一个账号')
 })
 
 it('过期会话退出时清除本地账号，用户可以再次登录', async () => {

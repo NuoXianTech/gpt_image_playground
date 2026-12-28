@@ -219,7 +219,7 @@ it('SMTP 缺失或拒收时给出中性错误，不保留失败验证码，不�
 })
 
 it('没有 SMTP 配置不能开启注册验证，关闭注册或未初始化时不发送注册验证码', async () => {
-  const settings = { name: 'Site', allowRegistration: true, requireEmailVerification: true, dailyCredits: 10, preferredChannelId: '', smtp: { host: '', port: 587, secure: false, username: '', from: '' } }
+  const settings = { name: 'Site', allowRegistration: true, requireEmailVerification: true, dailyCredits: 10, generationConcurrency: 16, userGenerationConcurrency: 4, preferredChannelId: '', smtp: { host: '', port: 587, secure: false, username: '', from: '' } }
   expect((await post('admin/settings', settings, adminCookie)).status).toBe(400)
   db.prepare('UPDATE site_settings SET allow_registration = 0').run()
   const body = { email: 'new@example.com', purpose: 'register' }

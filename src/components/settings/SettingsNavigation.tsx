@@ -1,6 +1,6 @@
 import { Fragment } from 'react'
 import type { SettingsTab } from '../../store'
-import { CloudSyncIcon, DatabaseIcon, InfoCircleIcon, SettingsIcon, UserIcon } from '../icons'
+import { CloudSyncIcon, CreditsIcon, DatabaseIcon, InfoCircleIcon, SettingsIcon, UserIcon } from '../icons'
 import { t, useLanguage } from '../../lib/i18n'
 import { usePublicSite } from '../../lib/siteSettings'
 import { useAccount, useAccountSession } from '../../lib/account'
@@ -13,12 +13,7 @@ const SETTINGS_ITEMS = [
   },
   {
     id: 'credits', label: () => t('credits.title'),
-    icon: (
-      <svg aria-hidden="true" className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
-        <circle cx="12" cy="12" r="9" />
-        <path d="M12 7v10m-3-8h4a2 2 0 010 4h-2a2 2 0 000 4h4" />
-      </svg>
-    ),
+    icon: <CreditsIcon aria-hidden="true" className="w-4 h-4 shrink-0" />,
   },
   {
     id: 'api', label: () => t('settingsNavigation.apiConfiguration'),

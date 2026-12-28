@@ -13,6 +13,8 @@ export type AccountSession = {
   bootstrapRequired: boolean
 }
 
+export type AdminUser = AccountUser & { generationConcurrency: number | null }
+
 export type AdminOverview = {
   users: number
   activeUsers: number
@@ -50,6 +52,8 @@ export type ManagedAnnouncement = {
 
 export type SiteSettings = PublicSiteSettings & {
   dailyCredits: number
+  generationConcurrency: number
+  userGenerationConcurrency: number
   preferredChannelId: string
   availableConfigurations: Array<{ id: string; name: string }>
   smtp: {
@@ -81,7 +85,7 @@ export type CreditAccount = CreditSettings & {
   nextCheckinAt: number
 }
 
-export type CreditUser = AccountUser & { balance: number }
+export type CreditUser = AdminUser & { balance: number }
 
 export type CreditEntry = {
   id: number

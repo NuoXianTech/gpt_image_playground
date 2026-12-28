@@ -1,14 +1,15 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
-import type { AccountSession, AccountUser } from '../../types'
+import type { AccountSession, AccountUser, AdminUser } from '../../types'
 import { AdminApiError, adminErrorMessage, adminRequest } from '../../lib/adminApi'
 import { t, useLanguage } from '../../lib/i18n'
 import { useStore } from '../../store'
 import AppModal from '../AppModal'
 import Button from '../Button'
-import { SETTING_INPUT_CLASS } from '../settings/settingFields'
+import { BoundedNumberInput } from '../BoundedNumberInput'
+import { SettingRow, SETTING_INPUT_CLASS, SETTING_NUMBER_SM_CLASS } from '../settings/settingFields'
 
-export default function UserEditModal({ user, session, onClose, onSaved, onSessionChange }: { user: AccountUser; session: AccountSession; onClose: () => void; onSaved: (user: AccountUser) => void; onSessionChange: (session: AccountSession | null) => void }) {
+export default function UserEditModal({ user, session, onClose, onSaved, onSessionChange }: { user: AdminUser; session: AccountSession; onClose: () => void; onSaved: (user: AdminUser) => void; onSessionChange: (session: AccountSession | null) => void }) {
   useLanguage()
   const [draft, setDraft] = useState(user)
   const [password, setPassword] = useState('')
@@ -21,8 +22,8 @@ export default function UserEditModal({ user, session, onClose, onSaved, onSessi
     if (busy) return
     setBusy(true)
     try {
-      const updated = await adminRequest<AccountUser>(`admin/users/${encodeURIComponent(user.id)}`, {
-        body: { name: draft.name, role: draft.role, status: draft.status, ...(password ? { password } : {}) },
+      const updated = await adminRequest<AdminUser>(`admin/users/${encodeURIComponent(user.id)}`, {
+        body: { name: draft.name, role: draft.role, status: draft.status, generationConcurrency: draft.generationConcurrency, ...(password ? { password } : {}) },
         csrfToken: session.csrfToken ?? undefined,
       })
       onSaved(updated)
@@ -53,6 +54,7 @@ export default function UserEditModal({ user, session, onClose, onSaved, onSessi
               </select>
             </label>
           </div>
+          <SettingRow label={t('account.generationConcurrency')} description={t('admin.user.generationConcurrencyHint')} control={<div className="w-28"><BoundedNumberInput label={t('account.generationConcurrency')} value={draft.generationConcurrency ?? 0} min={0} max={1000} onCommit={(value) => setDraft({ ...draft, generationConcurrency: value || null })} className={SETTING_NUMBER_SM_CLASS} /></div>} />
           {!own && <label className="block text-sm text-fg-secondary">{t('admin.user.newPassword')}
             <input type="password" autoComplete="new-password" minLength={12} maxLength={128} placeholder={t('admin.user.passwordHint')} value={password} onChange={(event) => setPassword(event.target.value)} className={`${SETTING_INPUT_CLASS} mt-2`} />
           </label>}

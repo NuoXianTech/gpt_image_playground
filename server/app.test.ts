@@ -433,7 +433,7 @@ describe('普通账号注册', () => {
 
 describe('网站设置与 SMTP 密码', () => {
   const settings = {
-    name: '测试网站', allowRegistration: false, dailyCredits: 10, preferredChannelId: '',
+    name: '测试网站', allowRegistration: false, dailyCredits: 10, generationConcurrency: 16, userGenerationConcurrency: 4, preferredChannelId: '',
     smtp: { host: 'smtp.example.com', port: 465, secure: true, username: 'mail-user', from: 'mail@example.com', password: 'smtp-test-secret' },
   }
 
@@ -490,6 +490,62 @@ describe('网站设置与 SMTP 密码', () => {
     expect((await post('admin/settings', { ...settings, name: '   ' }, headers)).status).toBe(400)
     expect(db.prepare("SELECT COUNT(*) AS n FROM audit_logs WHERE action = 'site.update'").get()!.n).toBe(0)
   })
+
+  it('并发设置有默认值，保存后持久化且仅管理员可见，拒绝越界与非整数', async () => {
+    const result = await login()
+    const headers = { Cookie: result.cookie, 'X-CSRF-Token': result.csrfToken }
+    expect(await (await fetch(`${base}/api/admin/settings`, { headers })).json()).toMatchObject({ generationConcurrency: 16, userGenerationConcurrency: 4 })
+    const updated = { ...settings, generationConcurrency: 8, userGenerationConcurrency: 2 }
+    expect(await (await post('admin/settings', updated, headers)).json()).toMatchObject({ generationConcurrency: 8, userGenerationConcurrency: 2 })
+    expect(await (await fetch(`${base}/api/admin/settings`, { headers })).json()).toMatchObject({ generationConcurrency: 8, userGenerationConcurrency: 2 })
+    for (const key of ['generationConcurrency', 'userGenerationConcurrency']) {
+      for (const value of [0, 1001, 1.5, '4', null, undefined]) {
+        expect((await post('admin/settings', { ...updated, [key]: value }, headers)).status).toBe(400)
+      }
+    }
+    expect(db.prepare("SELECT value FROM app_meta WHERE key = 'generation_concurrency'").get()!.value).toBe('8')
+    expect(db.prepare("SELECT value FROM app_meta WHERE key = 'user_generation_concurrency'").get()!.value).toBe('2')
+    const publicSettings = await (await fetch(`${base}/api/site`)).json()
+    expect(publicSettings).not.toHaveProperty('generationConcurrency')
+    expect(publicSettings).not.toHaveProperty('userGenerationConcurrency')
+    expect(db.prepare('PRAGMA user_version').get()!.user_version).toBe(1)
+  })
+})
+
+describe('个人昵称', () => {
+  beforeEach(() => {
+    db.prepare('INSERT INTO users VALUES (?, ?, ?, ?, ?, ?, ?)').run('member', 'member@example.com', 'Member', passwordHash, 'user', 'active', Date.now())
+    db.prepare('INSERT INTO credit_balances VALUES (?, ?)').run('member', 42)
+  })
+
+  it('普通用户可以修改自己的昵称，更新共享会话资料并保留角色、积分与会话', async () => {
+    const login = await post('auth/login', { email: 'member@example.com', password: 'a-secure-test-password' })
+    const account = await login.json()
+    const headers = { Cookie: login.headers.get('set-cookie')!.split(';')[0], 'X-CSRF-Token': account.csrfToken }
+    expect((await post('account/profile', { name: '新昵称' })).status).toBe(401)
+    expect((await post('account/profile', { name: '新昵称' }, { Cookie: headers.Cookie })).status).toBe(403)
+    const result = await post('account/profile', { name: ' 新昵称 ' }, headers)
+    expect(result.status).toBe(200)
+    expect(await result.json()).toEqual({ ...account.user, name: '新昵称' })
+    expect((await (await fetch(`${base}/api/auth/session`, { headers })).json()).user).toEqual({ ...account.user, name: '新昵称' })
+    expect(db.prepare("SELECT name, role, status FROM users WHERE id = 'member'").get()).toMatchObject({ name: '新昵称', role: 'user', status: 'active' })
+    expect(db.prepare("SELECT name FROM users WHERE id = 'admin-1'").get()!.name).toBe('Admin')
+    expect(db.prepare("SELECT balance FROM credit_balances WHERE user_id = 'member'").get()!.balance).toBe(42)
+    expect(db.prepare("SELECT actor_id, target FROM audit_logs WHERE action = 'user.update'").get()).toMatchObject({ actor_id: 'member', target: 'member@example.com' })
+    expect(db.prepare('PRAGMA user_version').get()!.user_version).toBe(1)
+  })
+
+  it('拒绝空昵称、超长昵称和越权字段，不修改账号数据', async () => {
+    const login = await post('auth/login', { email: 'member@example.com', password: 'a-secure-test-password' })
+    const account = await login.json()
+    const headers = { Cookie: login.headers.get('set-cookie')!.split(';')[0], 'X-CSRF-Token': account.csrfToken }
+    for (const name of ['', ' ', 'a'.repeat(81), null, 1, []]) expect((await post('account/profile', { name }, headers)).status).toBe(400)
+    for (const extra of [{ id: 'admin-1' }, { role: 'admin' }, { status: 'disabled' }, { balance: 1000 }, { generationConcurrency: 100 }]) {
+      expect((await post('account/profile', { name: 'New', ...extra }, headers)).status).toBe(400)
+    }
+    expect(db.prepare("SELECT name, role, status FROM users WHERE id = 'member'").get()).toMatchObject({ name: 'Member', role: 'user', status: 'active' })
+    expect(db.prepare("SELECT COUNT(*) AS total FROM audit_logs WHERE action = 'user.update'").get()!.total).toBe(0)
+  })
 })
 
 describe('用户管理', () => {
@@ -520,6 +576,43 @@ describe('用户管理', () => {
     expect((await post('admin/users/missing', body, headers)).status).toBe(404)
     db.prepare("UPDATE users SET role = 'user' WHERE id = 'admin-1'").run()
     expect((await post('admin/users/user-1', body, headers)).status).toBe(403)
+  })
+
+  it('管理员为用户指定并发，省略字段保留设置，清除后使用网站默认且账号接口只返回本人上限', async () => {
+    const user = await post('auth/login', { email: 'user@example.com', password: 'a-secure-test-password' })
+    const cookie = user.headers.get('set-cookie')!.split(';')[0]
+    const ownHeaders = { Cookie: cookie }
+    const body = { name: 'User', role: 'user', status: 'active', generationConcurrency: 8 }
+    expect((await fetch(`${base}/api/account/generation`)).status).toBe(401)
+    expect(await (await fetch(`${base}/api/account/generation`, { headers: ownHeaders })).json()).toEqual({ generationConcurrency: 4 })
+    expect((await post('admin/users/user-1', body, ownHeaders)).status).toBe(403)
+    const admin = await login()
+    const headers = { Cookie: admin.cookie, 'X-CSRF-Token': admin.csrfToken }
+    expect((await post('admin/users/user-1', body, { Cookie: admin.cookie })).status).toBe(403)
+    expect(await (await post('admin/users/user-1', body, headers)).json()).toMatchObject({ generationConcurrency: 8 })
+    const list = await (await fetch(`${base}/api/admin/users`, { headers })).json()
+    expect(list.items.find((item: { id: string }) => item.id === 'user-1').generationConcurrency).toBe(8)
+    expect(list.items.find((item: { id: string }) => item.id === 'admin-1').generationConcurrency).toBeNull()
+    db.prepare("INSERT INTO app_meta VALUES ('user_generation_concurrency', '2')").run()
+    expect(await (await fetch(`${base}/api/account/generation?userId=admin-1`, { headers: ownHeaders })).json()).toEqual({ generationConcurrency: 8 })
+    expect(await (await post('admin/users/user-1', { name: 'Renamed', role: 'user', status: 'active' }, headers)).json()).toMatchObject({ generationConcurrency: 8 })
+    expect(await (await post('admin/users/user-1', { ...body, generationConcurrency: null }, headers)).json()).toMatchObject({ generationConcurrency: null })
+    expect(await (await fetch(`${base}/api/account/generation`, { headers: ownHeaders })).json()).toEqual({ generationConcurrency: 2 })
+    expect(db.prepare("SELECT value FROM app_meta WHERE key = 'user_generation_concurrency:user-1'").get()).toBeUndefined()
+    expect(db.prepare('PRAGMA user_version').get()!.user_version).toBe(1)
+  })
+
+  it('个人并发拒绝无效值，当前管理员可以调整自己的并发', async () => {
+    const admin = await login()
+    const headers = { Cookie: admin.cookie, 'X-CSRF-Token': admin.csrfToken }
+    const body = { name: 'User', role: 'user', status: 'active' }
+    for (const generationConcurrency of [-1, 0, 1001, 1.5, '8', true, {}, []]) {
+      expect((await post('admin/users/user-1', { ...body, generationConcurrency }, headers)).status).toBe(400)
+    }
+    expect(db.prepare("SELECT value FROM app_meta WHERE key = 'user_generation_concurrency:user-1'").get()).toBeUndefined()
+    expect(await (await post('admin/users/admin-1', { name: 'Admin', role: 'admin', status: 'active', generationConcurrency: 3 }, headers)).json()).toMatchObject({ generationConcurrency: 3 })
+    expect(await (await fetch(`${base}/api/account/generation`, { headers })).json()).toEqual({ generationConcurrency: 3 })
+    expect((await fetch(`${base}/api/auth/session`, { headers })).status).toBe(200)
   })
 
   it('停用账号撤销其会话且阻止登录，编辑行为写入日志', async () => {

@@ -5,8 +5,9 @@ import { t, useLanguage } from '../../lib/i18n'
 import { useStore } from '../../store'
 import Button from '../Button'
 import CreditHistory from '../CreditHistory'
+import { CreditsIcon, RefreshIcon } from '../icons'
 import TabNavigation from '../TabNavigation'
-import { SETTING_CARD_CLASS } from './settingFields'
+import { SettingRow } from './settingFields'
 import { useManagedGeneration } from '../../lib/managedGeneration'
 
 export default function AccountCredits({ session, onSessionChange }: { session: AccountSession; onSessionChange: (session: AccountSession | null) => void }) {
@@ -55,23 +56,24 @@ export default function AccountCredits({ session, onSessionChange }: { session: 
     } finally { pending.current = false; setBusy(false) }
   }
 
-  return <section aria-label={t('credits.title')} className="space-y-4">
-    <div className="flex items-center justify-between gap-3">
-      <TabNavigation items={[
-        { id: 'checkin', label: t('credits.checkin') },
-        { id: 'history', label: t('credits.history') },
-      ]} value={tab} label={t('credits.title')} onChange={setTab} />
-      <Button disabled={loading || busy} onClick={() => setRevision((value) => value + 1)}>{t('admin.refresh')}</Button>
+  return <section aria-label={t('credits.title')} className="flex min-h-full flex-col gap-5">
+    <div className="flex flex-wrap items-center gap-4 py-3 sm:py-5">
+      <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-fill text-fg-secondary"><CreditsIcon aria-hidden="true" className="h-9 w-9" /></div>
+      <div className="min-w-0 flex-1">
+        <p className="text-sm text-fg-muted">{t('credits.balance')}</p>
+        {account ? <p className="mt-1 break-words text-3xl font-semibold tabular-nums text-fg [overflow-wrap:anywhere]">{account.balance.toLocaleString(language)}</p> : <p className="mt-1 text-sm text-fg-muted" role={loading ? 'status' : undefined}>{loading ? t('admin.loading') : '—'}</p>}
+      </div>
+      <Button className="ml-auto shrink-0" disabled={loading || busy} onClick={() => setRevision((value) => value + 1)}><RefreshIcon aria-hidden="true" className="h-4 w-4" />{t('admin.refresh')}</Button>
     </div>
-    {tab === 'checkin' ? <div className={`${SETTING_CARD_CLASS} space-y-4`}>
-      <p className="text-sm text-fg-secondary">{t('credits.balance')}</p>
-      {loading && !account ? <p role="status" className="text-sm text-fg-muted">{t('admin.loading')}</p> : account && <>
-        <p className="text-3xl font-semibold tabular-nums text-fg">{account.balance.toLocaleString(language)}</p>
-        {account.dailyCredits > 0 && <>
-          <p className="text-xs leading-relaxed text-fg-muted">{t('credits.checkinHint', { amount: account.dailyCredits })}</p>
-          <Button variant="primary" disabled={loading || busy || account.checkedIn} onClick={() => void checkin()}>{t(busy ? 'account.submitting' : account.checkedIn ? 'credits.checkedIn' : 'credits.checkin')}</Button>
-        </>}
-      </>}
+    <TabNavigation items={[
+      { id: 'checkin', label: t('credits.checkin') },
+      { id: 'history', label: t('credits.history') },
+    ]} value={tab} label={t('credits.title')} onChange={setTab} />
+    {tab === 'checkin' ? account && account.dailyCredits > 0 && <div className="space-y-5">
+      <SettingRow label={t('credits.dailyCredits')} description={t('credits.checkinHint', { amount: account.dailyCredits })} control={<span className="shrink-0 text-lg font-semibold tabular-nums text-tone-green">+{account.dailyCredits.toLocaleString(language)}</span>} />
+      <div className="flex justify-end border-t border-line pt-5">
+        <Button variant="primary" disabled={loading || busy || account.checkedIn} onClick={() => void checkin()}>{t(busy ? 'account.submitting' : account.checkedIn ? 'credits.checkedIn' : 'credits.checkin')}</Button>
+      </div>
     </div> : <CreditHistory refresh={revision + generationRevision} onSessionChange={onSessionChange} />}
   </section>
 }

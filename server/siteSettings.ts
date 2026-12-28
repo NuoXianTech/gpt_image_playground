@@ -3,6 +3,19 @@ import type { SiteSettings } from './types.ts'
 import { readCreditSettings } from './credits.ts'
 import { readGenerationCatalog } from './generation.ts'
 
+export function readGenerationLimits(db: DatabaseSync) {
+  return {
+    generationConcurrency: Number(db.prepare("SELECT value FROM app_meta WHERE key = 'generation_concurrency'").get()?.value ?? 16),
+    userGenerationConcurrency: Number(db.prepare("SELECT value FROM app_meta WHERE key = 'user_generation_concurrency'").get()?.value ?? 4),
+  }
+}
+
+export function readUserGenerationLimit(db: DatabaseSync, userId: string) {
+  const row = db.prepare('SELECT value FROM app_meta WHERE key = ?').get(`user_generation_concurrency:${userId}`)
+  const generationConcurrency = row ? Number(row.value) : null
+  return { generationConcurrency, effectiveConcurrency: generationConcurrency ?? readGenerationLimits(db).userGenerationConcurrency }
+}
+
 export function readSiteSettings(db: DatabaseSync): SiteSettings {
   const row = db.prepare('SELECT * FROM site_settings WHERE id = 1').get()!
   const channels = readGenerationCatalog(db)
@@ -13,6 +26,7 @@ export function readSiteSettings(db: DatabaseSync): SiteSettings {
     emailEnabled: Boolean(row.smtp_host && row.smtp_from),
     requireEmailVerification: db.prepare("SELECT value FROM app_meta WHERE key = 'email_verification_required'").get()?.value === 'true',
     dailyCredits: readCreditSettings(db).dailyCredits,
+    ...readGenerationLimits(db),
     preferredChannelId: channels.find((channel) => channel.id === preferred)?.id ?? '',
     availableConfigurations: channels.map((channel) => ({ id: channel.id, name: channel.name })),
     smtp: {

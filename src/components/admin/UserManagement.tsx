@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { AccountSession, AccountUser, AdminPage, CreditUser } from '../../types'
+import type { AccountSession, AccountUser, AdminUser, AdminPage, CreditUser } from '../../types'
 import { AdminApiError, adminErrorMessage, adminRequest } from '../../lib/adminApi'
 import { t, useLanguage } from '../../lib/i18n'
 import { useStore } from '../../store'
@@ -21,7 +21,7 @@ export default function UserManagement({ session, refresh, onSessionChange }: { 
   const showToast = useStore((s) => s.showToast)
   const [saved, setSaved] = useState(false)
   const [revision, setRevision] = useState(0)
-  const [editing, setEditing] = useState<AccountUser | null>(null)
+  const [editing, setEditing] = useState<AdminUser | null>(null)
   const [adjusting, setAdjusting] = useState<CreditUser | null>(null)
   const [history, setHistory] = useState<CreditUser | 'all' | null>(null)
   const [reconciling, setReconciling] = useState<CreditUser | 'all' | null>(null)

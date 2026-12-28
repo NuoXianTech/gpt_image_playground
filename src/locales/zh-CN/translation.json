@@ -114,7 +114,8 @@
     },
     "errors": {
       "generation_unconfirmed": "结果尚未确认，积分暂时保留，请联系管理员核对",
-      "generation_pending_limit": "待处理任务过多，请等待任务完成或联系管理员核对",
+      "generation_concurrency_limit": "全站生图并发已达上限，此请求未扣积分，请稍后重试",
+      "generation_user_concurrency_limit": "个人生图并发已达上限，此请求未扣积分，请等待任务完成或联系管理员核对",
       "generation_result_unavailable": "管理员已确认扣费，图片结果不可用，请联系管理员",
       "generation_unavailable": "此配置或模型已停用，请选择其他模型",
       "generation_pending": "此生图请求正在处理，请稍后查看",
@@ -141,7 +142,7 @@
       "email_taken": "此邮箱已注册，请登录",
       "bootstrap_required": "请先通过首次登录创建管理员",
       "last_admin": "需要保留至少一个正常的管理员",
-      "cannot_modify_self": "当前账号只能修改名称",
+      "cannot_modify_self": "当前账号只能修改名称和生图并发",
       "not_found": "找不到此记录",
       "duplicate_model": "此配置中已存在相同模型 ID",
       "model_list_failed": "获取模型列表失败，请检查配置地址、密钥和网络后重试"
@@ -220,9 +221,14 @@
       "newPassword": "重置密码",
       "passwordHint": "留空保留密码，12–128 字符",
       "accessHint": "调整角色、停用账号或重置密码后，该用户需要重新登录。",
-      "selfHint": "当前账号只能修改名称。"
+      "selfHint": "当前账号可以修改名称和生图并发。",
+      "generationConcurrencyHint": "设为 0 沿用网站的单用户并发；指定值后使用此上限，仍受全站并发限制。"
     },
     "site": {
+      "generationLimits": "生图并发",
+      "generationLimitsHint": "仅限制站点配置，按请求计数。异步处理中和结果待核对的任务占用名额；达到上限时拒绝新请求，不扣积分。调整后立即生效，已提交任务继续执行。",
+      "generationConcurrency": "全站生图并发",
+      "userGenerationConcurrency": "单用户生图并发",
       "preferredConfiguration": "首选配置",
       "autoConfiguration": "首个可用配置",
       "name": "网站名称",
@@ -1909,6 +1915,11 @@
   },
   "account": {
     "title": "账号",
+    "nickname": "昵称",
+    "editNickname": "修改昵称",
+    "nicknameRequired": "请输入昵称",
+    "nicknameLength": "昵称最多 80 字符",
+    "generationConcurrency": "生图并发",
     "description": "登录后使用账号功能",
     "register": "注册",
     "loginOrRegister": "登录 / 注册",

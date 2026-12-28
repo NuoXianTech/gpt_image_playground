@@ -7,6 +7,7 @@ import { inTransaction } from './database.ts'
 import { readGenerationCatalog, readGenerationConfig } from './generation.ts'
 import { createGenerationWorker, recoverGenerationRequests, sendGenerationResponse, type GenerationRequest, type StoredChannel } from './managedGenerationWorker.ts'
 import { validateGeneration } from './managedGeneration.ts'
+import { readGenerationLimits, readUserGenerationLimit } from './siteSettings.ts'
 
 export function registerManagedGenerationRoutes(app: Express, opts: { db: DatabaseSync; requireAuth: RequestHandler; requireAdmin: RequestHandler; requireCsrf: RequestHandler; secretKey: Buffer }) {
   const db = opts.db
@@ -14,6 +15,7 @@ export function registerManagedGenerationRoutes(app: Express, opts: { db: Databa
   app.locals.stopGenerationWorker = worker.stop
   app.use(['/api/generation', '/api/account/credits', '/api/account/checkin', '/api/admin/users'], (_req, _res, next) => { recoverGenerationRequests(db); next() })
   app.get('/api/generation/channels', opts.requireAuth, (_req, res) => res.json(readGenerationCatalog(db)))
+  app.get('/api/account/generation', opts.requireAuth, (_req, res) => res.json({ generationConcurrency: readUserGenerationLimit(db, (res.locals.user as AccountUser).id).effectiveConcurrency }))
   app.get('/api/generation/requests/:id', opts.requireAuth, (req, res) => {
     const row = db.prepare('SELECT * FROM generation_requests WHERE id = ? AND user_id = ?').get(req.params.id as string, (res.locals.user as AccountUser).id) as GenerationRequest | undefined
     if (!row) { res.status(404).json({ error: 'not_found' }); return }
@@ -75,8 +77,12 @@ export function registerManagedGenerationRoutes(app: Express, opts: { db: Databa
     if (!valid) { res.status(400).json({ error: 'invalid_input' }); return }
     const now = Date.now()
     const result = inTransaction(db, () => {
-      const pending = db.prepare("SELECT COUNT(*) AS total FROM generation_requests WHERE user_id = ? AND state IN ('processing', 'queued', 'unconfirmed')").get(userId)!
-      if (Number(pending.total) >= 16) return 'generation_pending_limit'
+      const limits = readGenerationLimits(db)
+      const userLimit = readUserGenerationLimit(db, userId).effectiveConcurrency
+      // 异步等待和结果待核对仍可能占用上游资源，完成结算后才释放名额。
+      const pending = db.prepare("SELECT COUNT(*) AS total, COUNT(CASE WHEN user_id = ? THEN 1 END) AS personal FROM generation_requests WHERE state IN ('processing', 'queued', 'unconfirmed')").get(userId)!
+      if (Number(pending.personal) >= userLimit) return 'generation_user_concurrency_limit'
+      if (Number(pending.total) >= limits.generationConcurrency) return 'generation_concurrency_limit'
       const charged = valid.requested * valid.model.creditsPerImage
       if (charged) {
         const err = changeCredits(db, { userId, amount: -charged, kind: 'generation', reason: valid.model.name, actorId: userId, requestId: `generation:${input.requestId}:reserve`, now })
@@ -87,7 +93,7 @@ export function registerManagedGenerationRoutes(app: Express, opts: { db: Databa
       db.prepare('INSERT INTO audit_logs (actor_id, action, ip, created_at, target) VALUES (?, ?, ?, ?, ?)').run(userId, 'generation.submit', req.ip ?? 'unknown', now, `${channel.name} / ${valid.model.modelId} · ${charged}`)
       return db.prepare('SELECT * FROM generation_requests WHERE id = ?').get(input.requestId) as GenerationRequest
     })
-    if (typeof result === 'string') { res.status(409).json({ error: result }); return }
+    if (typeof result === 'string') { res.status(['generation_concurrency_limit', 'generation_user_concurrency_limit'].includes(result) ? 429 : 409).json({ error: result }); return }
     worker.start(result, input, valid.protocol, req.ip ?? 'unknown')
     res.set({ 'X-Generation-Id': result.id, 'X-Generation-State': 'processing' }).status(202).json({ requestId: result.id })
   })

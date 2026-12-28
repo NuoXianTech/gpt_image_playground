@@ -159,6 +159,20 @@ it('个人 API 继续直接调用自己的地址，未登录的内置请求打�
   expect(fetch).not.toHaveBeenCalled()
 })
 
+it.each(['generation_concurrency_limit', 'generation_user_concurrency_limit'])('并发拒绝 %s 显示未扣积分，不进入请求恢复', async (error) => {
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json({ error }, { status: 429 }))
+  const result = await apiFetch(`${window.location.origin}/api/generation/channels/channel/v1/images/generations`, { method: 'POST', body: '{}' }).catch((err: unknown) => err)
+  expect(result).toBeInstanceOf(Error)
+  expect(result).not.toBeInstanceOf(ManagedGenerationPendingError)
+  expect((result as Error).message).toContain('此请求未扣积分')
+  expect(fetch).toHaveBeenCalledTimes(1)
+})
+
+it('无法确认是否提交的临时限流仍保留请求恢复', async () => {
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json({ error: 'server_error' }, { status: 429 }))
+  await expect(apiFetch(`${window.location.origin}/api/generation/channels/channel/v1/images/generations`, { method: 'POST', body: '{}' })).rejects.toBeInstanceOf(ManagedGenerationPendingError)
+})
+
 it('异步查询的临时错误可恢复，断开浏览器连接不会取消服务端任务', async () => {
   const controller = new AbortController()
   vi.mocked(fetch).mockResolvedValueOnce(Response.json({ task_id: 'job' }, { headers: { 'X-Generation-Id': 'queued-request', 'X-Generation-State': 'queued' } }))

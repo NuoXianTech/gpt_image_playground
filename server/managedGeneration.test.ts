@@ -101,6 +101,154 @@ async function generate(body = input(), headers = auth) {
 function balance() { return db.prepare("SELECT balance FROM credit_balances WHERE user_id = 'user'").get()!.balance }
 
 describe('内置渠道生图与积分结算', () => {
+  it.each([
+    { total: 3, personal: 2, error: 'generation_user_concurrency_limit' },
+    { total: 2, personal: 3, error: 'generation_concurrency_limit' },
+  ])('用户指定并发 $personal 覆盖默认值，仍受全站 $total 限制并保持积分正确', async (limits) => {
+    db.prepare("INSERT INTO app_meta VALUES ('generation_concurrency', ?), ('user_generation_concurrency', '1')").run(String(limits.total))
+    db.prepare("UPDATE users SET role = 'admin' WHERE id = 'user'").run()
+    const body = { name: 'User', role: 'admin', status: 'active', generationConcurrency: limits.personal }
+    expect((await post('admin/users/user', body)).status).toBe(200)
+    expect(await (await fetch(`${base}/api/account/generation`, { headers: auth })).json()).toEqual({ generationConcurrency: limits.personal })
+    const finishes: Array<() => void> = []
+    reply = async () => { await new Promise<void>((resolve) => finishes.push(resolve)); return { body: { data: [{ b64_json: 'image' }] } } }
+    const requests = [input(), input(), input()]
+    const results = await Promise.all(requests.map((request) => post('generation/channels/channel/request', request)))
+    expect(results.map((res) => res.status).sort()).toEqual([202, 202, 429])
+    expect(await results.find((res) => res.status === 429)!.json()).toEqual({ error: limits.error })
+    expect(balance()).toBe(86)
+    expect(db.prepare('SELECT COUNT(*) AS total FROM credit_entries').get()!.total).toBe(2)
+    expect((await post('admin/users/user', { ...body, generationConcurrency: null })).status).toBe(200)
+    expect(await (await fetch(`${base}/api/account/generation`, { headers: auth })).json()).toEqual({ generationConcurrency: 1 })
+    expect(await (await post('generation/channels/channel/request', input())).json()).toEqual({ error: 'generation_user_concurrency_limit' })
+    const idx = results.findIndex((res) => res.status === 202)
+    expect((await post('generation/channels/channel/request', requests[idx])).status).toBe(202)
+    await vi.waitFor(() => expect(finishes).toHaveLength(2))
+    finishes.forEach((finish) => finish())
+    await vi.waitFor(() => expect(db.prepare("SELECT COUNT(*) AS total FROM generation_requests WHERE state = 'completed'").get()!.total).toBe(2))
+    expect(calls).toHaveLength(2)
+    expect(balance()).toBe(86)
+  })
+
+  it('个人并发跨配置计数，其他用户仍可提交，刷新与同请求重试不重复占位或扣费', async () => {
+    db.exec("INSERT INTO app_meta VALUES ('generation_concurrency', '3'), ('user_generation_concurrency', '1'); INSERT INTO credit_balances VALUES ('other', 100)")
+    const config = JSON.parse(String(db.prepare("SELECT value FROM app_meta WHERE key = 'generation_config'").get()!.value))
+    config.channels.push({ ...config.channels[0], id: 'second' })
+    config.models.push({ ...config.models[0], id: 'second-model', channelId: 'second' })
+    db.prepare("UPDATE app_meta SET value = ? WHERE key = 'generation_config'").run(JSON.stringify(config))
+    const finishes: Array<() => void> = []
+    reply = async () => { await new Promise<void>((resolve) => finishes.push(resolve)); return { body: { data: [{ b64_json: 'image' }] } } }
+    const bodies = [input(), input()]
+    const personal = await Promise.all(bodies.map((body, idx) => post(`generation/channels/${idx ? 'second' : 'channel'}/request`, body)))
+    expect(personal.map((res) => res.status).sort()).toEqual([202, 429])
+    expect(await personal.find((res) => res.status === 429)!.json()).toEqual({ error: 'generation_user_concurrency_limit' })
+    expect((await post('generation/channels/channel/request', input(), other)).status).toBe(202)
+    await vi.waitFor(() => expect(calls).toHaveLength(2))
+    const idx = personal.findIndex((res) => res.status === 202)
+    expect((await post(`generation/channels/${idx ? 'second' : 'channel'}/request`, bodies[idx])).status).toBe(202)
+    expect((await fetch(`${base}/api/generation/requests/${bodies[idx].requestId}`, { headers: auth })).status).toBe(202)
+    expect(db.prepare('SELECT COUNT(*) AS total FROM generation_requests').get()!.total).toBe(2)
+    expect(db.prepare('SELECT COUNT(*) AS total FROM credit_entries').get()!.total).toBe(2)
+    expect(balance()).toBe(93)
+    expect(db.prepare("SELECT balance FROM credit_balances WHERE user_id = 'other'").get()!.balance).toBe(93)
+    expect(calls).toHaveLength(2)
+    finishes.forEach((finish) => finish())
+    await vi.waitFor(() => expect(db.prepare("SELECT COUNT(*) AS total FROM generation_requests WHERE state = 'completed'").get()!.total).toBe(2))
+    reply = async () => ({ body: { data: [{ b64_json: 'image' }] } })
+    expect((await generate()).status).toBe(200)
+    expect(balance()).toBe(86)
+  })
+
+  it('全站并发跨用户计数，同时提交只接受名额内的请求，完成后立即释放', async () => {
+    db.exec("INSERT INTO app_meta VALUES ('generation_concurrency', '1'), ('user_generation_concurrency', '2'); INSERT INTO credit_balances VALUES ('other', 100)")
+    let finish!: () => void
+    reply = async () => { await new Promise<void>((resolve) => { finish = resolve }); return { body: { data: [{ b64_json: 'image' }] } } }
+    const bodies = [input(), input()]
+    const headers = [auth, other]
+    const results = await Promise.all(bodies.map((body, idx) => post('generation/channels/channel/request', body, headers[idx])))
+    expect(results.map((res) => res.status).sort()).toEqual([202, 429])
+    const rejected = results.findIndex((res) => res.status === 429)
+    expect(await results[rejected].json()).toEqual({ error: 'generation_concurrency_limit' })
+    expect(db.prepare('SELECT COUNT(*) AS total FROM credit_entries').get()!.total).toBe(1)
+    expect(db.prepare('SELECT COUNT(*) AS total FROM generation_requests').get()!.total).toBe(1)
+    expect(db.prepare('SELECT balance FROM credit_balances WHERE user_id = ?').get(rejected ? 'other' : 'user')!.balance).toBe(100)
+    await vi.waitFor(() => expect(finish).toBeTypeOf('function'))
+    finish()
+    await vi.waitFor(() => expect(db.prepare('SELECT state FROM generation_requests').get()!.state).toBe('completed'))
+    reply = async () => ({ body: { data: [{ b64_json: 'image' }] } })
+    expect((await generate(bodies[rejected], headers[rejected])).status).toBe(200)
+    expect(db.prepare('SELECT COUNT(*) AS total FROM credit_entries').get()!.total).toBe(2)
+    expect(calls).toHaveLength(2)
+  })
+
+  it('免费模型同样占用全站并发，拒绝请求没有任务和积分流水', async () => {
+    saveConfig('openai', 0)
+    db.exec("INSERT INTO app_meta VALUES ('generation_concurrency', '1'), ('user_generation_concurrency', '2')")
+    let finish!: () => void
+    reply = async () => { await new Promise<void>((resolve) => { finish = resolve }); return { body: { data: [{ b64_json: 'image' }] } } }
+    const body = input()
+    expect((await post('generation/channels/channel/request', body)).status).toBe(202)
+    expect((await post('generation/channels/channel/request', input(), other)).status).toBe(429)
+    expect(balance()).toBe(100)
+    expect(db.prepare('SELECT COUNT(*) AS total FROM credit_entries').get()!.total).toBe(0)
+    expect(db.prepare('SELECT COUNT(*) AS total FROM generation_requests').get()!.total).toBe(1)
+    await vi.waitFor(() => expect(finish).toBeTypeOf('function'))
+    finish()
+    await vi.waitFor(() => expect(db.prepare('SELECT state FROM generation_requests').get()!.state).toBe('completed'))
+    expect((await generate(body)).status).toBe(200)
+    expect(calls).toHaveLength(1)
+    expect(balance()).toBe(100)
+  })
+
+  it.each(['charge', 'refund'])('结果待核对占用并发，恢复不退款或重发，管理员 %s 只结算一次并释放名额', async (action) => {
+    db.exec("INSERT INTO app_meta VALUES ('generation_concurrency', '1'), ('user_generation_concurrency', '1')")
+    reply = async () => ({ status: 504, body: {} })
+    const body = input()
+    expect(await (await generate(body)).json()).toEqual({ error: 'generation_unconfirmed' })
+    recoverGenerationRequests(db, true)
+    recoverGenerationRequests(db, true)
+    expect(await (await post('generation/channels/channel/request', input())).json()).toEqual({ error: 'generation_user_concurrency_limit' })
+    expect(await (await post('generation/channels/channel/request', input(), other)).json()).toEqual({ error: 'generation_concurrency_limit' })
+    expect(balance()).toBe(93)
+    expect(calls).toHaveLength(1)
+    db.prepare("UPDATE users SET role = 'admin' WHERE id = 'user'").run()
+    for (let idx = 0; idx < 2; idx++) expect((await post(`admin/generation/requests/${body.requestId}/resolve`, { action })).status).toBe(200)
+    expect(balance()).toBe(action === 'refund' ? 100 : 93)
+    expect(db.prepare('SELECT COUNT(*) AS total FROM credit_entries').get()!.total).toBe(action === 'refund' ? 2 : 1)
+    reply = async () => ({ body: { data: [{ b64_json: 'image' }] } })
+    expect((await generate()).status).toBe(200)
+    expect(balance()).toBe(action === 'refund' ? 93 : 86)
+    expect(calls).toHaveLength(2)
+  })
+
+  it('异步任务重启后保留并发名额，继续轮询且不重新提交或扣费', async () => {
+    saveConfig('sb2api-async')
+    db.exec("INSERT INTO app_meta VALUES ('generation_concurrency', '1'), ('user_generation_concurrency', '1')")
+    reply = async () => ({ body: { task_id: 'restart-job' } })
+    const body = input({}, 'v1/images/generations/async')
+    await generate(body)
+    await stopWorker()
+    server.closeAllConnections()
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+    let finish!: () => void
+    reply = async () => { await new Promise<void>((resolve) => { finish = resolve }); return { body: { status: 'completed', result: { data: [{ b64_json: 'image' }] } } } }
+    const app = createApp({ db, origin: ORIGIN, secretKey })
+    stopWorker = app.locals.stopGenerationWorker
+    server = createServer(app)
+    base = await listen(server)
+    expect(await (await post('generation/channels/channel/request', input({}, 'v1/images/generations/async'), other)).json()).toEqual({ error: 'generation_concurrency_limit' })
+    expect(await (await post('generation/channels/channel/request', body)).json()).toEqual({ task_id: 'restart-job' })
+    await vi.waitFor(() => expect(finish).toBeTypeOf('function'), { timeout: 2500 })
+    expect(balance()).toBe(93)
+    finish()
+    await vi.waitFor(() => expect(db.prepare('SELECT state FROM generation_requests').get()!.state).toBe('completed'))
+    expect(await (await generate(body)).json()).toEqual({ task_id: 'restart-job' })
+    expect(calls.filter((call) => !call.path.includes('/tasks/'))).toHaveLength(1)
+    expect(db.prepare('SELECT COUNT(*) AS total FROM credit_entries').get()!.total).toBe(1)
+    expect(balance()).toBe(93)
+    expect(db.prepare('PRAGMA user_version').get()!.user_version).toBe(1)
+  })
+
   it('流式预览断开后可重连读取已收到的事件，最终结果先保存并结算再结束订阅', async () => {
     let finish!: () => void
     streamReply = (res) => {
