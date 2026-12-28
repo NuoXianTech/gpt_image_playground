@@ -45,7 +45,7 @@ afterAll(async () => {
     })
   }
   if (dir) {
-    for (const name of ['test.sqlite', 'test.sqlite-wal', 'test.sqlite-shm']) {
+    for (const name of ['test.sqlite', 'test.sqlite-wal', 'test.sqlite-shm', 'test.sqlite.key']) {
       const path = join(dir, name)
       if (existsSync(path)) unlinkSync(path)
     }
@@ -54,6 +54,23 @@ afterAll(async () => {
 })
 
 describe('Node 生产网页与接口', () => {
+  it('从接口提供内置公告，公告数据文件不作为静态资源发布', async () => {
+    const res = await fetch(`${base}/api/announcements`)
+    expect(res.status).toBe(200)
+    expect((await res.json())[0].id).toBe('2026-11-seedream')
+    expect((await fetch(`${base}/announcements.json`)).status).toBe(404)
+  })
+  it('旧账号链接跳转到主页的账号设置入口，禁用跳转缓存', async () => {
+    for (const path of ['/account', '/account/']) {
+      const redirect = await fetch(`${base}${path}`, { redirect: 'manual' })
+      expect(redirect.status).toBe(302)
+      expect(redirect.headers.get('location')).toBe('/?account=1')
+      expect(redirect.headers.get('cache-control')).toBe('no-store')
+    }
+    const page = await fetch(`${base}/?account=1`)
+    expect(page.status).toBe(200)
+    expect((await fetch(`${base}/api/site`)).status).toBe(200)
+  })
   it('后台入口只进行一次规范化跳转，页面和脚本正常加载', async () => {
     const redirect = await fetch(`${base}/admin/`, { redirect: 'manual' })
     expect(redirect.status).toBe(308)

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { DEFAULT_ANNOUNCEMENTS } from '../../server/defaultAnnouncements'
+import { isAnnouncementConditionValid } from '../../server/announcementConditions'
 import type { AnnouncementContext } from './announcements'
 import { detectOs, filterAnnouncements, localizeAnnouncement, matchesWhen, parseAnnouncements as parse, parseDismissedAnnouncements } from './announcements'
 
@@ -232,6 +232,13 @@ describe('parseDismissedAnnouncements', () => {
 })
 
 describe('announcement locales', () => {
+  it('空的本地化正文和说明保留为明确覆盖，未设置的字段沿用默认内容', () => {
+    const [item] = parseAnnouncements([{ id: 'empty', title: '默认标题', content: '默认正文', note: '默认说明', locales: { en: { content: '', note: '' } } }])
+    const localized = localizeAnnouncement(item, 'en')
+    expect(localized.title).toBe('默认标题')
+    expect(localized.content).toBe('')
+    expect(localized.note).toBe('')
+  })
   it('解析同源 locales 字段并丢弃跨源 mediaSrc，保留同一 id', () => {
     const [item] = parseAnnouncements([{
       id: 'intro',
@@ -277,8 +284,8 @@ describe('announcement locales', () => {
     expect(fr.media?.src).toBe('https://web.example.com/app/announcements/intro.html')
   })
 
-  it('public/announcements.json 的模型公告支持英文分流并共用 id', () => {
-    const raw = JSON.parse(readFileSync(resolve(process.cwd(), 'public/announcements.json'), 'utf8')) as unknown
+  it('内置模型公告支持英文分流并共用 id', () => {
+    const raw = DEFAULT_ANNOUNCEMENTS
     const list = parseAnnouncements(raw)
     expect(list.map((item) => item.id)).toEqual(['2026-11-seedream'])
 
@@ -287,5 +294,16 @@ describe('announcement locales', () => {
     expect(models.title).toBe('Gemini, Grok, and Seedream image models')
     expect(models.note).toContain('Settings → API configuration')
 
+  })
+})
+
+describe('公告条件结构校验', () => {
+  it('条件结果为 false 时仍视为有效，并检查未命中的所有分支', () => {
+    expect(isAnnouncementConditionValid({ platform: 'desktop', standalone: true })).toBe(true)
+    expect(isAnnouncementConditionValid({ all: [{ os: ['windows', 'ios'] }, { any: [{ imageCount: { gt: 50 } }, { version: { lt: '1.0.0' } }] }] })).toBe(true)
+    expect(isAnnouncementConditionValid({ any: [{ platform: 'web' }, { unknown: 1 }] })).toBe(false)
+    expect(isAnnouncementConditionValid({ imageCount: Infinity })).toBe(false)
+    expect(isAnnouncementConditionValid([])).toBe(false)
+    expect(isAnnouncementConditionValid(undefined)).toBe(true)
   })
 })

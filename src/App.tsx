@@ -1,5 +1,5 @@
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { useEffect, useState } from 'react'
 import { initStore, setPresetImportedSettings, syncCloudData, useStore } from './store'
 import { isPresetConfigOnlyEnabled } from './lib/presetConfig'
 import { hasSyncContentSelected, validateSyncConnectionConfig } from './lib/syncConfig'
@@ -7,7 +7,9 @@ import { clearUrlSettingParams, hasUrlSettingParams } from './lib/urlSettings'
 import { createDefaultDeploymentProfile, hasDefaultPresetConfig } from './providers/profileConfig'
 import { getCustomProviderConfigUrl, hasEmbeddedDefaultConfig, loadCustomProviderSettingsFromUrl, loadEmbeddedDefaultConfig } from './lib/customProviderConfigUrl'
 import { createErrorDialog } from './lib/errorDialog'
-import { t } from './lib/i18n'
+import { t, useLanguage } from './lib/i18n'
+import { useAppNavigation, useAppPage } from './lib/appNavigation'
+import { usePublicSite } from './lib/siteSettings'
 import { setPresetConfig } from './lib/presetConfig'
 import { useAppFonts } from './hooks/useAppFonts'
 import { useColorMode } from './hooks/useColorMode'
@@ -16,6 +18,7 @@ import { promptImportLink } from './hooks/useImportLinks'
 import { useAutoUpdateCheck } from './hooks/useReleaseUpdates'
 import { usePrivacyModeShortcut } from './hooks/usePrivacyMode'
 import Header from './components/Header'
+import AuthModal from './components/AuthModal'
 import SearchBar from './components/SearchBar'
 import TaskGrid from './components/TaskGrid'
 import AgentWorkspace from './components/AgentWorkspace'
@@ -38,8 +41,14 @@ import { FavoriteCollectionPickerModal, FavoriteCollectionsView, ManageCollectio
 import { useGlobalClickSuppression } from './lib/clickSuppression'
 
 let defaultConfigImportStarted = false
+const AdminApp = lazy(() => import('./components/admin/AdminApp'))
 
 export default function App() {
+  const page = useAppNavigation()
+  const pendingAdmin = useAppPage((s) => s.pendingAdmin)
+  const admin = page === 'admin'
+  const site = usePublicSite()
+  const language = useLanguage()
   const appMode = useStore((s) => s.appMode)
   const filterFavorite = useStore((s) => s.filterFavorite)
   const activeFavoriteCollectionId = useStore((s) => s.activeFavoriteCollectionId)
@@ -53,6 +62,10 @@ export default function App() {
   useGlobalClickSuppression()
   useAutoUpdateCheck(autoCheckUpdate)
   usePrivacyModeShortcut()
+
+  useEffect(() => {
+    document.title = admin ? `${t('admin.title')} · ${site?.name ?? t('common.appName')}` : site?.name ?? t('common.appName')
+  }, [admin, site?.name, language])
 
   useEffect(() => {
     if (!('requestIdleCallback' in window)) {
@@ -69,9 +82,11 @@ export default function App() {
 
     // 链接中的设置参数先取出留待确认，再立即从地址栏清除，避免刷新后再次提示或密钥留在地址栏
     const searchParams = new URLSearchParams(window.location.search)
+    const openAccount = searchParams.get('account') === '1'
+    if (openAccount) searchParams.delete('account')
     const importParams = hasUrlSettingParams(searchParams) ? new URLSearchParams(searchParams) : null
-    if (importParams) {
-      clearUrlSettingParams(searchParams)
+    if (importParams || openAccount) {
+      if (importParams) clearUrlSettingParams(searchParams)
       const nextSearch = searchParams.toString()
       window.history.replaceState(null, '', `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`)
     }
@@ -106,6 +121,7 @@ export default function App() {
       }
     })
       .then(() => {
+        if (openAccount) useStore.getState().setShowSettings(true, 'account')
         if (importParams) {
           promptImportLink(importParams, true)
           return
@@ -147,7 +163,7 @@ export default function App() {
     <>
       <div data-page-scroll>
         <Header />
-        {appMode === 'agent' ? (
+        {admin ? <Suspense fallback={<p role="status" className="py-16 text-center text-sm text-fg-muted">{t('admin.loading')}</p>}><AdminApp /></Suspense> : appMode === 'agent' ? (
           <AgentWorkspace />
         ) : (
           <main data-home-main data-drag-select-surface className="pb-48">
@@ -158,21 +174,24 @@ export default function App() {
           </main>
         )}
       </div>
-      <InputBar key={`input-${privacyModeEpoch}`} />
-      <DetailModal key={`detail-${privacyModeEpoch}`} />
-      <Lightbox key={`lightbox-${privacyModeEpoch}`} />
+      {!admin && <>
+        <InputBar key={`input-${privacyModeEpoch}`} />
+        <DetailModal key={`detail-${privacyModeEpoch}`} />
+        <Lightbox key={`lightbox-${privacyModeEpoch}`} />
+        <SupportPromptModal />
+        {/* 启动数据加载后按图片数量等条件筛选公告 */}
+        <AnnouncementModal ready={startupImportDone && !pendingAdmin} />
+        <FavoriteCollectionPickerModal />
+        <ManageCollectionsModal />
+        <MaskEditorModal key={`mask-${privacyModeEpoch}`} />
+        <SketchBoardModal key={`sketch-${privacyModeEpoch}`} />
+        <ImageContextMenu key={`menu-${privacyModeEpoch}`} />
+      </>}
       <SettingsModal key={`settings-${settingsModalEpoch}`} />
+      <AuthModal />
       <UpdateModal />
       <DataProgressDialog />
       <ConfirmDialog />
-      <SupportPromptModal />
-      {/* 等启动时的任务加载和预置配置导入完成，再按图片数量等条件筛选公告 */}
-      <AnnouncementModal ready={startupImportDone} />
-      <FavoriteCollectionPickerModal />
-      <ManageCollectionsModal />
-      <MaskEditorModal key={`mask-${privacyModeEpoch}`} />
-      <SketchBoardModal key={`sketch-${privacyModeEpoch}`} />
-      <ImageContextMenu key={`menu-${privacyModeEpoch}`} />
       {createPortal(<>
         <Toast />
         <DbBlockedNotice />

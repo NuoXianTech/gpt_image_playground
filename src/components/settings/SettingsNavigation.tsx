@@ -1,8 +1,15 @@
 import type { SettingsTab } from '../../store'
-import { CloudSyncIcon, DatabaseIcon, InfoCircleIcon } from '../icons'
+import { CloudSyncIcon, DatabaseIcon, InfoCircleIcon, UserIcon } from '../icons'
 import { t, useLanguage } from '../../lib/i18n'
+import { usePublicSite } from '../../lib/siteSettings'
+import { useAccountSession } from '../../lib/account'
+import { isSettingsTabAvailable } from '../../lib/settingsAccess'
 
 const SETTINGS_TABS = [
+  {
+    id: 'account', label: () => t('account.title'),
+    icon: <UserIcon aria-hidden="true" className="w-4 h-4 shrink-0" />,
+  },
   {
     id: 'api', label: () => t('settingsNavigation.apiConfiguration'),
     icon: (
@@ -60,10 +67,12 @@ interface SettingsNavigationProps {
 
 export default function SettingsNavigation({ activeTab, onChange }: SettingsNavigationProps) {
   useLanguage()
+  const site = usePublicSite()
+  const session = useAccountSession()
   return (
     <div className="w-full sm:w-max sm:min-w-40 sm:max-w-64 shrink-0 flex flex-col border-b sm:border-b-0 sm:border-r border-line bg-fill-subtle">
       <nav className="flex-1 overflow-x-auto sm:overflow-x-hidden sm:overflow-y-auto custom-scrollbar p-3 space-x-1 sm:space-x-0 sm:space-y-1 flex sm:flex-col">
-        {SETTINGS_TABS.map((tab) => {
+        {SETTINGS_TABS.filter((tab) => isSettingsTabAvailable(tab.id, Boolean(site), Boolean(session?.user))).map((tab) => {
           const label = tab.label()
           return (
             <button

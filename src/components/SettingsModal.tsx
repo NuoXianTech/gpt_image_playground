@@ -5,6 +5,9 @@ import { useDialogLayer } from '../hooks/useDialogLayer'
 import { useSettingsDataTransfer } from '../lib/dataProgress'
 import { isApiProxyAvailable, isApiProxyLocked, readClientDevProxyConfig } from '../lib/devProxy'
 import { t, useLanguage } from '../lib/i18n'
+import { usePublicSite } from '../lib/siteSettings'
+import { useAccountSession } from '../lib/account'
+import { isSettingsTabAvailable } from '../lib/settingsAccess'
 import { isPresetProfileLocked } from '../lib/presetConfig'
 import { isProfileApiProxyEligible, isSameModelListConnection, prepareSettingsForCommit } from '../lib/settingsActions'
 import { splitModelList } from '../providers/profileConfig'
@@ -13,6 +16,7 @@ import { useStore, type SettingsTab } from '../store'
 import { getActiveApiProfile, normalizeSettings } from '../store/settingsSchema'
 import { CloseIcon, SettingsIcon } from './icons'
 import AboutSettingsTab from './settings/AboutSettingsTab'
+import AccountSettingsTab from './settings/AccountSettingsTab'
 import AgentSettingsTab from './settings/AgentSettingsTab'
 import ApiSettingsTab from './settings/ApiSettingsTab'
 import AppearanceSettingsTab from './settings/AppearanceSettingsTab'
@@ -28,6 +32,10 @@ import ZipDownloadRouteModal from './settings/ZipDownloadRouteModal'
 
 export default function SettingsModal() {
   useLanguage()
+  const hasAccount = Boolean(usePublicSite())
+  const signedIn = Boolean(useAccountSession()?.user)
+  const canConfigure = signedIn
+  const defaultTab = hasAccount ? 'account' : signedIn ? 'api' : 'general'
   const showSettings = useStore((s) => s.showSettings)
   const settingsTabRequest = useStore((s) => s.settingsTabRequest)
   const setShowSettings = useStore((s) => s.setShowSettings)
@@ -47,7 +55,8 @@ export default function SettingsModal() {
   const [modelListProfile, setModelListProfile] = useState<(ApiProfile & { modelList?: CustomProviderDefinition['modelList']; customProvider?: CustomProviderDefinition | null }) | null>(null)
   const [showFontLicenses, setShowFontLicenses] = useState(false)
   const [providerEditor, setProviderEditor] = useState<{ provider: CustomProviderDefinition | null } | null>(null)
-  const [activeTab, setActiveTab] = useState<SettingsTab>('api')
+  const [tab, setActiveTab] = useState<SettingsTab>(defaultTab)
+  const activeTab = isSettingsTabAvailable(tab, hasAccount, signedIn) ? tab : defaultTab
   const [dataOptions, setDataOptions] = useState(DEFAULT_DATA_OPTIONS)
   const dataTransferMode = useSettingsDataTransfer((s) => s.mode)
   const [copyImportUrlProfile, setCopyImportUrlProfile] = useState<ApiProfile | null>(null)
@@ -105,8 +114,15 @@ export default function SettingsModal() {
   }, [apiProxyAvailable, apiProxyLocked, showSettings, settings, reusedTaskApiProfileId])
 
   useEffect(() => {
-    if (showSettings && settingsTabRequest) setActiveTab(settingsTabRequest)
-  }, [settingsTabRequest, showSettings])
+    if (!canConfigure) {
+      setModelListProfile(null)
+      setProviderEditor(null)
+      setCopyImportUrlProfile(null)
+    }
+    if (!showSettings) return
+    const requested = settingsTabRequest ?? defaultTab
+    setActiveTab(isSettingsTabAvailable(requested, hasAccount, signedIn) ? requested : defaultTab)
+  }, [hasAccount, signedIn, defaultTab, settingsTabRequest, showSettings])
 
   useLayoutEffect(() => {
     if (tabScrollRef.current) tabScrollRef.current.scrollTop = tabScrollTopsRef.current[activeTab] ?? 0
@@ -323,12 +339,13 @@ export default function SettingsModal() {
               )}
 
               {activeTab === 'about' && <AboutSettingsTab onOpenFontLicenses={() => setShowFontLicenses(true)} />}
+              {activeTab === 'account' && <AccountSettingsTab />}
             </div>
           </div>
         </div>
       </div>
 
-      {modelListProfile && (
+      {canConfigure && modelListProfile && (
         <ModelListModal
           profile={modelListProfile}
           customProvider={modelListProfile.customProvider}
@@ -354,7 +371,7 @@ export default function SettingsModal() {
         />
       )}
 
-      {providerEditor && (
+      {canConfigure && providerEditor && (
         <CustomProviderModal
           draft={draft}
           activeProfile={activeProfile}
@@ -369,7 +386,7 @@ export default function SettingsModal() {
         />
       )}
 
-      {copyImportUrlProfile && (
+      {canConfigure && copyImportUrlProfile && (
         <ProfileImportUrlModal
           profile={copyImportUrlProfile}
           customProvider={draft.customProviders.find((item) => item.id === copyImportUrlProfile.provider)}

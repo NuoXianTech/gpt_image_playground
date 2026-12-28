@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import type { MouseEvent } from 'react'
 import { syncCloudData, useStore } from '../store'
 import { setUpdateModalOpen, useReleaseUpdates } from '../hooks/useReleaseUpdates'
 import { getAgentConversationDisplayTitle } from '../lib/agentConversationState'
@@ -15,6 +16,10 @@ import HistoryModal from './HistoryModal'
 import { useFavoriteCollectionTitle } from './FavoriteCollections'
 import { CloudSyncIcon, EditIcon, HelpCircleIcon, HistoryIcon, InstallIcon, SettingsIcon } from './icons'
 import { t, useLanguage } from '../lib/i18n'
+import { usePublicSite } from '../lib/siteSettings'
+import { navigateApp, useAppPage } from '../lib/appNavigation'
+import { useAccount, useAccountSession } from '../lib/account'
+import Button from './Button'
 
 type BeforeInstallPromptEvent = Event & {
   prompt: () => Promise<void>
@@ -28,8 +33,23 @@ function isInstalledPwa() {
 
 export default function Header() {
   useLanguage()
-  const appMode = useStore((s) => s.appMode)
-  const setAppMode = useStore((s) => s.setAppMode)
+  const site = usePublicSite()
+  const session = useAccountSession()
+  const accountReady = useAccount((s) => s.ready)
+  const openAuth = useAccount((s) => s.openAuth)
+  const page = useAppPage((s) => s.page)
+  const storedMode = useStore((s) => s.appMode)
+  const appMode = page === 'admin' ? null : storedMode
+  const changeMode = useStore((s) => s.setAppMode)
+  const setAppMode = (mode: 'gallery' | 'agent') => {
+    changeMode(mode)
+    if (page === 'admin') navigateApp('playground')
+  }
+  const goHome = (event: MouseEvent<HTMLAnchorElement>) => {
+    if (!site || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
+    event.preventDefault()
+    navigateApp('playground')
+  }
   const setShowSettings = useStore((s) => s.setShowSettings)
   const setConfirmDialog = useStore((s) => s.setConfirmDialog)
   const syncConfig = useStore((s) => s.syncConfig)
@@ -72,7 +92,7 @@ export default function Header() {
   }, [headerState])
 
   useEffect(() => {
-    if (appMode === 'agent') {
+    if (appMode !== 'gallery') {
       setScrollDirection('up')
       return
     }
@@ -190,22 +210,24 @@ export default function Header() {
                 <>
                   <span className="min-w-0 truncate text-[17px] font-bold tracking-tight text-fg sm:hidden">{favoriteCollectionTitle}</span>
                   <a
-                    href="https://github.com/CookSleep/gpt_image_playground"
-                    target="_blank"
+                    href={site ? '/' : 'https://github.com/CookSleep/gpt_image_playground'}
+                    onClick={goHome}
+                    target={site ? undefined : '_blank'}
                     rel="noopener noreferrer"
-                    className="hidden text-lg font-bold tracking-tight text-fg transition-colors hover:text-fg-secondary sm:inline"
+                    className="hidden min-w-0 truncate text-lg font-bold tracking-tight text-fg transition-colors hover:text-fg-secondary sm:block"
                   >
-                    {t('common.appName')}
+                    {site?.name ?? t('common.appName')}
                   </a>
                 </>
               ) : (
                 <a
-                  href="https://github.com/CookSleep/gpt_image_playground"
-                  target="_blank"
+                  href={site ? '/' : 'https://github.com/CookSleep/gpt_image_playground'}
+                  onClick={goHome}
+                  target={site ? undefined : '_blank'}
                   rel="noopener noreferrer"
-                  className="text-[17px] sm:text-lg font-bold tracking-tight text-fg hover:text-fg-secondary transition-colors"
+                  className="min-w-0 truncate text-[17px] sm:text-lg font-bold tracking-tight text-fg hover:text-fg-secondary transition-colors"
                 >
-                  {t('common.appName')}
+                  {site?.name ?? t('common.appName')}
                 </a>
               )}
               {/* 透明伪元素把点击区域扩大到 32px 以上，外观不变 */}
@@ -326,6 +348,7 @@ export default function Header() {
             >
               <SettingsIcon className="w-5 h-5 text-fg-secondary" />
             </TooltipButton>
+            {site && accountReady && !session?.user && <Button className="shrink-0 whitespace-nowrap" onClick={() => openAuth('login')}>{t(site.allowRegistration && !session?.bootstrapRequired ? 'account.loginOrRegister' : 'admin.login')}</Button>}
           </div>
         </div>
         {/* 这一行的高度与 index.css 的 --header-row2-height、下方占位块的第二行一致，改动尺寸时需同步 */}
@@ -362,7 +385,7 @@ export default function Header() {
           </div>
         </div>
       </div>
-      {showHelp && <HelpModal appMode={appMode} isFavoriteCollectionOverview={appMode === 'gallery' && filterFavorite && !activeFavoriteCollectionId} onClose={() => setShowHelp(false)} />}
+      {showHelp && <HelpModal appMode={appMode ?? 'gallery'} isFavoriteCollectionOverview={appMode === 'gallery' && filterFavorite && !activeFavoriteCollectionId} onClose={() => setShowHelp(false)} />}
     </>
   )
 }

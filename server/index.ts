@@ -5,13 +5,14 @@ import express from 'express'
 import { createApp } from './app.ts'
 import { loadConfig } from './config.ts'
 import { openDatabase } from './database.ts'
+import { loadSecretKey } from './secrets.ts'
 
 async function main() {
   const dev = process.argv.includes('--dev')
   if (!dev) process.env.NODE_ENV ??= 'production'
   const config = loadConfig()
   const db = openDatabase(config.databasePath)
-  const app = createApp({ db, origin: config.origin, trustedProxies: config.trustedProxies })
+  const app = createApp({ db, origin: config.origin, trustedProxies: config.trustedProxies, secretKey: loadSecretKey(`${config.databasePath}.key`) })
   const server = createServer(app)
   const vite = dev ? await (await import('vite')).createServer({
     server: { middlewareMode: true, hmr: { server } },
@@ -19,6 +20,7 @@ async function main() {
   }) : null
 
   app.get('/admin/', (_req, res) => res.redirect(308, '/admin'))
+  app.get(['/account', '/account/'], (_req, res) => res.set('Cache-Control', 'no-store').redirect(302, '/?account=1'))
   app.use('/admin', (_req, res, next) => {
     res.set({ 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' })
     next()

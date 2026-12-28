@@ -1,6 +1,6 @@
 import type { IMAGE_BACKGROUNDS, IMAGE_COMPLEXITIES, IMAGE_PARAMETER_VALUES, IMAGE_SAFETY_TOLERANCES, IMAGE_THINKING_LEVELS, OUTPUT_FORMATS } from './domain/image/parameterSchema'
 
-export type { AccountUser, AccountSession, AdminOverview, AuditEntry, AdminPage } from '../server/types'
+export type { AccountUser, AccountSession, AdminOverview, AuditEntry, AdminPage, PublicSiteSettings, SiteSettings, ManagedAnnouncement } from '../server/types'
 
 export {
   GIF_FRAME_COUNT_RANGE, GIF_FRAME_DURATION_RANGE, IMAGE_BACKGROUNDS, IMAGE_COMPLEXITIES, IMAGE_PARAMETER_VALUES,

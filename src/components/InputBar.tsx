@@ -488,7 +488,7 @@ export default function InputBar() {
                     submitTooltip.dismiss()
                     if (activeAgentIsRunning) stopActiveAgentResponse()
                     else if (hasSubmitApiConfig) submitCurrentMode()
-                    else setShowSettings(true)
+                    else setShowSettings(true, 'api')
                   }}
                   disabled={submitDisabled && !submitTooltipText}
                   aria-disabled={submitDisabled}

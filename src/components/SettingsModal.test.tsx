@@ -3,6 +3,7 @@
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { expect, it, vi } from 'vitest'
+import { useAccount } from '../lib/account'
 import { useStore } from '../store'
 import SettingsModal from './SettingsModal'
 
@@ -13,9 +14,11 @@ it('switches the open settings dialog and keeps the active API profile', () => {
   document.body.append(container)
   const root = createRoot(document.createElement('div'))
   const initial = useStore.getState()
+  const initialAccount = useAccount.getState()
 
   try {
     act(() => {
+      useAccount.setState({ ready: true, session: { user: { id: 'member', email: 'member@example.com', name: '用户', role: 'user', status: 'active', createdAt: 1 }, csrfToken: 'csrf-token', bootstrapRequired: false } })
       useStore.getState().setSettings({ language: 'zh-CN' })
       useStore.getState().setShowSettings(true)
       root.render(<SettingsModal />)
@@ -118,6 +121,7 @@ it('switches the open settings dialog and keeps the active API profile', () => {
     act(() => root.unmount())
     container.remove()
     useStore.setState(initial, true)
+    useAccount.setState(initialAccount, true)
     localStorage.clear()
     vi.unstubAllGlobals()
   }

@@ -5,6 +5,9 @@ import type { ErrorRequestHandler, Request, RequestHandler } from 'express'
 import type { AccountUser, AuditEntry } from './types.ts'
 import { hashPassword, hashToken, normalizeEmail, verifyPassword } from './auth.ts'
 import { inTransaction } from './database.ts'
+import { registerAdminRoutes } from './admin.ts'
+import { readSiteSettings } from './siteSettings.ts'
+import { readAnnouncements, registerAnnouncementRoutes } from './announcements.ts'
 
 const COOKIE_NAME = 'gip_session'
 const SESSION_AGE = 7 * 24 * 60 * 60 * 1000
@@ -15,7 +18,18 @@ function readSessionToken(req: Request) {
   return value && /^[A-Za-z0-9_-]{43}$/.test(value) ? value : null
 }
 
-export function createApp(opts: { db: DatabaseSync; origin: string; trustedProxies?: string[] }) {
+function startSession(db: DatabaseSync, req: Request, userId: string) {
+  const token = randomBytes(32).toString('base64url')
+  const csrfToken = randomBytes(32).toString('base64url')
+  db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(Date.now())
+  const previous = readSessionToken(req)
+  if (previous) db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(hashToken(previous))
+  db.prepare('INSERT INTO sessions VALUES (?, ?, ?, ?)').run(hashToken(token), userId, csrfToken, Date.now() + SESSION_AGE)
+  db.prepare('INSERT INTO audit_logs (actor_id, action, ip, created_at) VALUES (?, ?, ?, ?)').run(userId, 'auth.login', req.ip ?? 'unknown', Date.now())
+  return { token, csrfToken }
+}
+
+export function createApp(opts: { db: DatabaseSync; origin: string; trustedProxies?: string[]; secretKey?: Buffer }) {
   const app = express()
   const db = opts.db
   const cookieOptions = { httpOnly: true, secure: opts.origin.startsWith('https:'), sameSite: 'strict' as const, path: '/' }
@@ -36,7 +50,8 @@ export function createApp(opts: { db: DatabaseSync; origin: string; trustedProxi
     }
     next()
   })
-  app.use('/api', express.json({ limit: '16kb', strict: true }))
+  app.use('/api/admin/announcements', express.json({ limit: '512kb', strict: true }))
+  app.use('/api', express.json({ limit: '32kb', strict: true }))
 
   const requireAuth: RequestHandler = (req, res, next) => {
     const token = readSessionToken(req)
@@ -75,6 +90,11 @@ export function createApp(opts: { db: DatabaseSync; origin: string; trustedProxi
   }
 
   app.get('/api/health', (_req, res) => res.json({ ok: true }))
+  app.get('/api/site', (_req, res) => {
+    const settings = readSiteSettings(db)
+    res.json({ name: settings.name, allowRegistration: settings.allowRegistration })
+  })
+  app.get('/api/announcements', (_req, res) => res.json(readAnnouncements(db).filter((item) => item.enabled)))
   app.get('/api/auth/session', (req, res) => {
     if (!readSessionToken(req)) {
       res.json({ user: null, csrfToken: null, bootstrapRequired: !db.prepare("SELECT 1 FROM app_meta WHERE key = 'admin_initialized'").get() })
@@ -85,10 +105,9 @@ export function createApp(opts: { db: DatabaseSync; origin: string; trustedProxi
     })
   })
 
-  app.post('/api/auth/login', async (req, res) => {
+  app.use(['/api/auth/login', '/api/auth/register'], (req, res, next) => {
     const email = normalizeEmail(req.body?.email)
-    const password: unknown = req.body?.password
-    if (!email || typeof password !== 'string' || !password || password.length > 128) {
+    if (!email) {
       res.status(400).json({ error: 'invalid_input' })
       return
     }
@@ -111,6 +130,17 @@ export function createApp(opts: { db: DatabaseSync; origin: string; trustedProxi
       res.set('Retry-After', '900').status(429).json({ error: 'too_many_attempts' })
       return
     }
+    next()
+  })
+
+  app.post('/api/auth/login', async (req, res) => {
+    const email = normalizeEmail(req.body?.email)!
+    const password: unknown = req.body?.password
+    const ip = req.ip ?? 'unknown'
+    if (typeof password !== 'string' || !password || password.length > 128) {
+      res.status(400).json({ error: 'invalid_input' })
+      return
+    }
     const row = db.prepare(`SELECT ${USER_COLUMNS}, password_hash AS passwordHash FROM users WHERE email = ?`).get(email) as (AccountUser & { passwordHash: string }) | undefined
     const canCreate = !row && !db.prepare("SELECT 1 FROM app_meta WHERE key = 'admin_initialized'").get() && !db.prepare('SELECT 1 FROM users LIMIT 1').get()
     if (canCreate && password.length < 12) {
@@ -119,8 +149,6 @@ export function createApp(opts: { db: DatabaseSync; origin: string; trustedProxi
     }
     const newHash = canCreate ? await hashPassword(password) : null
     const valid = newHash ? true : await verifyPassword(password, row?.passwordHash)
-    const token = randomBytes(32).toString('base64url')
-    const csrfToken = randomBytes(32).toString('base64url')
     const current = inTransaction(db, () => {
       const initialized = Boolean(db.prepare("SELECT 1 FROM app_meta WHERE key = 'admin_initialized'").get())
       const account = row ? db.prepare(`SELECT ${USER_COLUMNS}, password_hash AS passwordHash FROM users WHERE id = ?`).get(row.id) as (AccountUser & { passwordHash: string }) | undefined : undefined
@@ -137,19 +165,45 @@ export function createApp(opts: { db: DatabaseSync; origin: string; trustedProxi
         db.prepare('INSERT INTO audit_logs (actor_id, action, ip, created_at) VALUES (?, ?, ?, ?)').run(user.id, 'admin.create', ip, Date.now())
         user.role = 'admin'
       }
-      db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(Date.now())
-      const previous = readSessionToken(req)
-      if (previous) db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(hashToken(previous))
-      db.prepare('INSERT INTO sessions VALUES (?, ?, ?, ?)').run(hashToken(token), user.id, csrfToken, Date.now() + SESSION_AGE)
-      db.prepare('INSERT INTO audit_logs (actor_id, action, ip, created_at) VALUES (?, ?, ?, ?)').run(user.id, 'auth.login', ip, Date.now())
-      return user
+      return { user, ...startSession(db, req, user.id) }
     })
     if (!current) {
       db.prepare('INSERT INTO audit_logs (actor_id, action, ip, created_at) VALUES (?, ?, ?, ?)').run(null, 'auth.login_failed', ip, Date.now())
       res.status(401).json({ error: 'invalid_credentials' })
       return
     }
-    res.cookie(COOKIE_NAME, token, { ...cookieOptions, maxAge: SESSION_AGE }).json({ user: current, csrfToken, bootstrapRequired: false })
+    res.cookie(COOKIE_NAME, current.token, { ...cookieOptions, maxAge: SESSION_AGE }).json({ user: current.user, csrfToken: current.csrfToken, bootstrapRequired: false })
+  })
+
+  app.post('/api/auth/register', async (req, res) => {
+    const email = normalizeEmail(req.body?.email)!
+    const password: unknown = req.body?.password
+    if (typeof password !== 'string' || password.length < 12 || password.length > 128 || Object.keys(req.body).some((key) => !['email', 'password'].includes(key))) {
+      res.status(400).json({ error: 'invalid_input' })
+      return
+    }
+    if (!db.prepare("SELECT 1 FROM app_meta WHERE key = 'admin_initialized'").get()) {
+      res.status(409).json({ error: 'bootstrap_required' })
+      return
+    }
+    if (!readSiteSettings(db).allowRegistration) {
+      res.status(403).json({ error: 'registration_disabled' })
+      return
+    }
+    const hash = await hashPassword(password)
+    const result = inTransaction(db, () => {
+      if (!readSiteSettings(db).allowRegistration) return 'registration_disabled'
+      if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(email)) return 'email_taken'
+      const user: AccountUser = { id: randomUUID(), email, name: email.split('@')[0], role: 'user', status: 'active', createdAt: Date.now() }
+      db.prepare('INSERT INTO users VALUES (?, ?, ?, ?, ?, ?, ?)').run(user.id, user.email, user.name, hash, user.role, user.status, user.createdAt)
+      db.prepare('INSERT INTO audit_logs (actor_id, action, ip, created_at) VALUES (?, ?, ?, ?)').run(user.id, 'auth.register', req.ip ?? 'unknown', Date.now())
+      return { user, ...startSession(db, req, user.id) }
+    })
+    if (typeof result === 'string') {
+      res.status(result === 'email_taken' ? 409 : 403).json({ error: result })
+      return
+    }
+    res.status(201).cookie(COOKIE_NAME, result.token, { ...cookieOptions, maxAge: SESSION_AGE }).json({ user: result.user, csrfToken: result.csrfToken, bootstrapRequired: false })
   })
 
   app.post('/api/auth/logout', requireAuth, requireCsrf, (req, res) => {
@@ -161,6 +215,8 @@ export function createApp(opts: { db: DatabaseSync; origin: string; trustedProxi
   })
 
   app.use('/api/admin', requireAuth, requireAdmin)
+  registerAdminRoutes(app, { db, requireCsrf, secretKey: opts.secretKey ?? randomBytes(32) })
+  registerAnnouncementRoutes(app, { db, requireCsrf })
   app.get('/api/admin/overview', (_req, res) => {
     const counts = db.prepare(`SELECT COUNT(*) AS users,
       COALESCE(SUM(status = 'active'), 0) AS activeUsers,
@@ -178,10 +234,17 @@ export function createApp(opts: { db: DatabaseSync; origin: string; trustedProxi
       }
       const pageSize = 20
       const table = name === 'users' ? 'users' : 'audit_logs'
-      const count = db.prepare(`SELECT COUNT(*) AS total FROM ${table}`).get() as { total: number }
+      const search = req.query.search === undefined ? '' : typeof req.query.search === 'string' ? req.query.search.trim() : null
+      if (search === null || search.length > 100) {
+        res.status(400).json({ error: 'invalid_input' })
+        return
+      }
+      const where = name === 'users' && search ? " WHERE email LIKE ? ESCAPE '\\' OR name LIKE ? ESCAPE '\\'" : ''
+      const values = where ? Array(2).fill(`%${search!.replace(/[\\%_]/g, '\\$&')}%`) as string[] : []
+      const count = db.prepare(`SELECT COUNT(*) AS total FROM ${table}${where}`).get(...values) as { total: number }
       const items = name === 'users'
-        ? db.prepare(`SELECT ${USER_COLUMNS} FROM users ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`).all(pageSize, (page - 1) * pageSize) as AccountUser[]
-        : db.prepare(`SELECT a.id, u.email AS actorEmail, a.action, a.ip, a.created_at AS createdAt
+        ? db.prepare(`SELECT ${USER_COLUMNS} FROM users${where} ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`).all(...values, pageSize, (page - 1) * pageSize) as AccountUser[]
+        : db.prepare(`SELECT a.id, u.email AS actorEmail, a.action, a.ip, a.created_at AS createdAt, a.target
           FROM audit_logs a LEFT JOIN users u ON u.id = a.actor_id
           ORDER BY a.id DESC LIMIT ? OFFSET ?`).all(pageSize, (page - 1) * pageSize) as AuditEntry[]
       res.json({ items, total: count.total, page, pageSize })

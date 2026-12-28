@@ -28,6 +28,7 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url)
   if (url.origin !== self.location.origin) return
   if (url.pathname === '/admin' || url.pathname.startsWith('/admin/') || url.pathname.startsWith('/api/')) return
+  if (url.pathname === '/account' || url.pathname.startsWith('/account/')) return
 
   // 只缓存顶层页面；公告卡片中的 iframe 也是导航请求，不能写进 index.html 的缓存
   if (request.mode === 'navigate' && request.destination === 'document') {

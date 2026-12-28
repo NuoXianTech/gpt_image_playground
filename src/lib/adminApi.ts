@@ -1,7 +1,16 @@
+import { t } from './i18n'
+
+const ERROR_CODES = ['invalid_input', 'invalid_credentials', 'unauthorized', 'forbidden', 'too_many_attempts', 'invalid_origin', 'invalid_csrf', 'server_error', 'registration_disabled', 'email_taken', 'bootstrap_required', 'last_admin', 'cannot_modify_self', 'not_found'] as const
+
 export class AdminApiError extends Error {
   constructor(public readonly code: string, public readonly status: number) {
     super(code)
   }
+}
+
+export function adminErrorMessage(err: unknown) {
+  const code = err instanceof AdminApiError ? ERROR_CODES.find((value) => value === err.code) : undefined
+  return code ? t(`admin.errors.${code}`) : t('admin.errors.connection')
 }
 
 export async function adminRequest<T>(path: string, opts: { body?: unknown; csrfToken?: string; signal?: AbortSignal } = {}): Promise<T> {

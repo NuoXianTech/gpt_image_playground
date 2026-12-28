@@ -1,0 +1,116 @@
+import { useEffect, useState } from 'react'
+import type { FormEvent } from 'react'
+import type { AccountSession, SiteSettings } from '../../types'
+import { adminErrorMessage, AdminApiError, adminRequest } from '../../lib/adminApi'
+import { t } from '../../lib/i18n'
+import { useSiteSettings } from '../../lib/siteSettings'
+import ViewportTooltip from '../ViewportTooltip'
+import Button from '../Button'
+import { Switch } from '../Switch'
+import { SettingRow, SETTING_CARD_CLASS, SETTING_INPUT_CLASS as INPUT_CLASS } from '../settings/settingFields'
+
+export default function SiteSettingsTab({ session, refresh, onSessionChange }: { session: AccountSession; refresh: number; onSessionChange: (session: AccountSession | null) => void }) {
+  const [settings, setSettings] = useState<SiteSettings | null>(null)
+  const [port, setPort] = useState('587')
+  const [savedPort, setSavedPort] = useState('587')
+  const [password, setPassword] = useState('')
+  const [clearPassword, setClearPassword] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [busy, setBusy] = useState(false)
+  const [saved, setSaved] = useState(false)
+  const [error, setError] = useState('')
+  const portValid = port.trim() !== '' && Number.isInteger(Number(port)) && Number(port) >= 1 && Number(port) <= 65535
+
+  useEffect(() => {
+    const controller = new AbortController()
+    setLoading(true)
+    setError('')
+    setSaved(false)
+    void adminRequest<SiteSettings>('admin/settings', { signal: controller.signal })
+      .then((value) => {
+        setSettings(value)
+        setPort(String(value.smtp.port))
+        setSavedPort(String(value.smtp.port))
+        setPassword('')
+        setClearPassword(false)
+      })
+      .catch((err: unknown) => {
+        if (controller.signal.aborted) return
+        if (err instanceof AdminApiError && err.status === 401) onSessionChange(null)
+        setError(adminErrorMessage(err))
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false)
+      })
+    return () => controller.abort()
+  }, [refresh, onSessionChange])
+
+  const save = async (event: FormEvent) => {
+    event.preventDefault()
+    if (!settings || busy || !portValid) return
+    setBusy(true)
+    setError('')
+    setSaved(false)
+    try {
+      const value = await adminRequest<SiteSettings>('admin/settings', {
+        body: { ...settings, smtp: { ...settings.smtp, port: Number(port), password, clearPassword } },
+        csrfToken: session.csrfToken ?? undefined,
+      })
+      setSettings(value)
+      setSavedPort(String(value.smtp.port))
+      setPassword('')
+      setClearPassword(false)
+      setSaved(true)
+      useSiteSettings.setState({ settings: { name: value.name, allowRegistration: value.allowRegistration } })
+    } catch (err) {
+      if (err instanceof AdminApiError && err.status === 401) onSessionChange(null)
+      setError(adminErrorMessage(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="space-y-4">
+      {error && <p role="alert" className="rounded-xl bg-tint-red px-4 py-3 text-sm text-tone-red">{error}</p>}
+      {loading ? <p role="status" className="py-12 text-center text-sm text-fg-muted">{t('admin.loading')}</p> : settings && <form onSubmit={save}>
+        <fieldset disabled={busy} className="space-y-5">
+          <div className={`${SETTING_CARD_CLASS} space-y-4`}>
+            <label className="block text-sm font-medium">{t('admin.site.name')}
+              <input required maxLength={80} value={settings.name} onChange={(event) => setSettings({ ...settings, name: event.target.value })} className={`${INPUT_CLASS} mt-2`} />
+            </label>
+            <SettingRow label={t('admin.site.allowRegistration')} control={<Switch checked={settings.allowRegistration} onChange={(checked) => setSettings({ ...settings, allowRegistration: checked })} label={t('admin.site.allowRegistration')} disabled={busy} />} />
+          </div>
+          <div className={SETTING_CARD_CLASS}>
+            <h3 className="font-semibold">{t('admin.site.smtp')}</h3>
+            <p className="mt-2 text-sm leading-relaxed text-fg-muted">{t('admin.site.smtpHint')}</p>
+            <div className="mt-4 grid gap-4 sm:grid-cols-2">
+              <label className="block text-sm font-medium">{t('admin.site.host')}
+                <input maxLength={255} placeholder="smtp.example.com" value={settings.smtp.host} onChange={(event) => setSettings({ ...settings, smtp: { ...settings.smtp, host: event.target.value } })} className={`${INPUT_CLASS} mt-2`} />
+              </label>
+              <label className="relative block text-sm font-medium">{t('admin.site.port')}
+                <input type="number" min={1} max={65535} step={1} value={port} onChange={(event) => setPort(event.target.value)} onBlur={() => { if (!portValid) setPort(savedPort) }} className={`${INPUT_CLASS} mt-2`} />
+                <ViewportTooltip visible={!portValid}>{t('admin.site.portHint')}</ViewportTooltip>
+              </label>
+              <label className="block text-sm font-medium">{t('admin.site.username')}
+                <input autoComplete="off" maxLength={254} value={settings.smtp.username} onChange={(event) => setSettings({ ...settings, smtp: { ...settings.smtp, username: event.target.value } })} className={`${INPUT_CLASS} mt-2`} />
+              </label>
+              <label className="block text-sm font-medium">{t('admin.site.password')}
+                <input type="password" autoComplete="new-password" maxLength={1024} disabled={clearPassword} placeholder={t(settings.smtp.hasPassword ? 'admin.site.passwordSaved' : 'admin.site.passwordEmpty')} value={password} onChange={(event) => setPassword(event.target.value)} className={`${INPUT_CLASS} mt-2 disabled:opacity-50`} />
+              </label>
+              <label className="block text-sm font-medium sm:col-span-2">{t('admin.site.from')}
+                <input type="email" maxLength={254} placeholder="no-reply@example.com" value={settings.smtp.from} onChange={(event) => setSettings({ ...settings, smtp: { ...settings.smtp, from: event.target.value } })} className={`${INPUT_CLASS} mt-2`} />
+              </label>
+              <SettingRow label={t('admin.site.secure')} control={<Switch checked={settings.smtp.secure} onChange={(checked) => setSettings({ ...settings, smtp: { ...settings.smtp, secure: checked } })} label={t('admin.site.secure')} disabled={busy} />} />
+              <SettingRow label={t('admin.site.clearPassword')} control={<Switch checked={clearPassword} onChange={(checked) => { setClearPassword(checked); setPassword('') }} label={t('admin.site.clearPassword')} disabled={busy} />} />
+            </div>
+          </div>
+          <div className="flex items-center gap-4">
+            <Button type="submit" variant="primary" disabled={!portValid}>{t(busy ? 'admin.saving' : 'admin.save')}</Button>
+            {saved && <p role="status" className="text-sm text-tone-green">{t('admin.saved')}</p>}
+          </div>
+        </fieldset>
+      </form>}
+    </div>
+  )
+}

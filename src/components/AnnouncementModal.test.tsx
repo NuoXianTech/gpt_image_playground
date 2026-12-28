@@ -1,14 +1,15 @@
 // @vitest-environment jsdom
 
-import { readFileSync } from 'node:fs'
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { expect, it, vi } from 'vitest'
 import { setLanguage } from '../lib/i18n'
+import { DEFAULT_ANNOUNCEMENTS } from '../../server/defaultAnnouncements'
+import { useAccount } from '../lib/account'
 import AnnouncementModal from './AnnouncementModal'
 
 it('localizes announcement controls and preserves fetched content and dismissal', async () => {
-  const bundled = JSON.parse(readFileSync('public/announcements.json', 'utf8'))
+  const bundled = DEFAULT_ANNOUNCEMENTS
   const legacy = { id: 'legacy', title: '旧公告', content: '原正文', when: { language: 'zh-CN' } }
   const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => [...bundled, legacy] })
   const root = createRoot(document.createElement('div'))
@@ -27,14 +28,15 @@ it('localizes announcement controls and preserves fetched content and dismissal'
     setLanguage('zh-CN')
     await act(async () => root.render(<AnnouncementModal ready />))
     expect(container.querySelector('h3')?.textContent).toBe(bundled[0].title)
+    expect(fetch).toHaveBeenCalledWith('/api/announcements', expect.objectContaining({ cache: 'no-store' }))
     expect(container.querySelector('button')?.getAttribute('aria-label')).toBe('关闭')
 
     act(() => setLanguage('en'))
     expect(container.querySelector('button')?.getAttribute('aria-label')).toBe('Close')
-    expect(container.querySelector('h3')?.textContent).toBe(bundled[0].locales.en.title)
-    expect(container.textContent).toContain(bundled[0].locales.en.content)
+    expect(container.querySelector('h3')?.textContent).toBe(bundled[0].locales!.en.title)
+    expect(container.textContent).toContain(bundled[0].locales!.en.content)
     const frame = container.querySelector('iframe')!
-    expect(frame.title).toBe(bundled[0].locales.en.title)
+    expect(frame.title).toBe(bundled[0].locales!.en.title)
     expect(frame.getAttribute('sandbox')).toBe('allow-scripts')
     expect(new URL(frame.src).searchParams.get('theme')).toBe('light')
 
@@ -42,11 +44,21 @@ it('localizes announcement controls and preserves fetched content and dismissal'
     expect(container.querySelector('h3')?.textContent).toBe(legacy.title)
     expect(localStorage.getItem('dismissed-announcements')).toBe(JSON.stringify([bundled[0].id]))
     expect(fetch).toHaveBeenCalledTimes(1)
+    act(() => useAccount.getState().openAuth('login'))
+    expect(container.querySelector('h3')).toBeNull()
+    act(() => useAccount.getState().closeAuth())
+    expect(container.querySelector('h3')?.textContent).toBe(legacy.title)
+    act(() => root.render(null))
+    setLanguage('zh-CN')
+    await act(async () => root.render(<AnnouncementModal ready />))
+    expect(container.querySelector('h3')?.textContent).toBe(legacy.title)
+    expect(fetch).toHaveBeenCalledTimes(2)
   } finally {
     act(() => root.unmount())
     container.remove()
     setLanguage('zh-CN')
     localStorage.clear()
+    useAccount.getState().closeAuth()
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
   }

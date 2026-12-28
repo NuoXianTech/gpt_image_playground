@@ -1,4 +1,7 @@
 import type { Language } from '../i18n'
+import { compareVersions } from '../../server/compareVersions'
+
+export { compareVersions } from '../../server/compareVersions'
 
 export const RELEASE_REPO = 'CookSleep/gpt_image_playground'
 export const RELEASES_PAGE_URL = `https://github.com/${RELEASE_REPO}/releases`
@@ -28,19 +31,6 @@ export interface ReleaseCache {
 
 export function getReleasesApiUrl(page: number) {
   return `https://api.github.com/repos/${RELEASE_REPO}/releases?per_page=${RELEASES_PER_PAGE}&page=${page}`
-}
-
-/** 按数字逐段比较版本号，忽略前缀 v 和预发布后缀 */
-export function compareVersions(a: string, b: string) {
-  const toParts = (v: string) => v.trim().replace(/^v/i, '').split(/[-+]/)[0].split('.').map((part) => Number.parseInt(part, 10) || 0)
-  const aParts = toParts(a)
-  const bParts = toParts(b)
-  const length = Math.max(aParts.length, bParts.length)
-  for (let i = 0; i < length; i += 1) {
-    const diff = (aParts[i] ?? 0) - (bParts[i] ?? 0)
-    if (diff !== 0) return diff
-  }
-  return 0
 }
 
 function normalizeRelease(raw: unknown): ReleaseInfo | null {

@@ -1,18 +1,23 @@
 import { createServer } from 'node:http'
+import { randomBytes } from 'node:crypto'
 import type { Server } from 'node:http'
 import { mkdtempSync, rmdirSync, unlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import * as auth from './auth'
 import { createApp } from './app'
 import { hashPassword, hashToken } from './auth'
 import { openDatabase } from './database'
+import { decryptSecret } from './secrets'
+import { readAnnouncements } from './announcements'
 
 let passwordHash: string
 let db: DatabaseSync
 let server: Server
 let base: string
+let secretKey: Buffer
 const ORIGIN = 'http://localhost:3000'
 
 beforeAll(async () => {
@@ -23,7 +28,8 @@ beforeEach(async () => {
   db = openDatabase(':memory:')
   db.prepare('INSERT INTO users VALUES (?, ?, ?, ?, ?, ?, ?)').run('admin-1', 'admin@example.com', 'Admin', passwordHash, 'admin', 'active', Date.now())
   db.prepare("INSERT INTO app_meta VALUES ('admin_initialized', 'true')").run()
-  server = createServer(createApp({ db, origin: ORIGIN }))
+  secretKey = randomBytes(32)
+  server = createServer(createApp({ db, origin: ORIGIN, secretKey }))
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   const addr = server.address()
   if (!addr || typeof addr === 'string') throw new Error('测试服务器未启动')
@@ -51,6 +57,136 @@ async function login() {
   const data = await res.json() as { csrfToken: string; user: { id: string } }
   return { cookie: cookie.split(';')[0], csrfToken: data.csrfToken, res, data }
 }
+
+describe('公告管理', () => {
+  const item = { title: '网站维护', content: '今晚进行维护。', note: '请提前保存任务', enabled: true, locales: { en: { title: 'Maintenance', content: 'Scheduled maintenance tonight.' } } }
+
+  it('内置公告保留原卡片媒体和双语内容，默认数据仅初始化一次', async () => {
+    const res = await fetch(`${base}/api/announcements`)
+    expect(res.headers.get('cache-control')).toBe('no-store')
+    const items = await res.json()
+    expect(items).toHaveLength(1)
+    expect(items[0]).toMatchObject({ id: '2026-11-seedream', enabled: true, media: { type: 'html', src: 'announcements/models-intro-3.html' }, locales: { en: { title: 'Gemini, Grok, and Seedream image models' } } })
+    expect(db.prepare('PRAGMA user_version').get()!.user_version).toBe(1)
+    db.prepare("UPDATE app_meta SET value = '[]' WHERE key = 'announcements'").run()
+    expect(await (await fetch(`${base}/api/announcements`)).json()).toEqual([])
+  })
+
+  it('保留已有网站公告，使用同一套公告卡片数据', async () => {
+    db.prepare('UPDATE site_settings SET announcement = ?').run('已有的公告内容')
+    const items = await (await fetch(`${base}/api/announcements`)).json()
+    expect(items[0]).toMatchObject({ id: 'site-announcement', title: '网站公告', content: '已有的公告内容', enabled: true })
+    expect(readAnnouncements(db)).toHaveLength(2)
+  })
+
+  it('新增、编辑、删除需要管理员权限和正确 CSRF', async () => {
+    expect((await fetch(`${base}/api/admin/announcements`)).status).toBe(401)
+    for (const path of ['admin/announcements', 'admin/announcements/2026-11-seedream', 'admin/announcements/2026-11-seedream/delete']) expect((await post(path, item)).status).toBe(401)
+    const result = await login()
+    expect((await post('admin/announcements', item, { Cookie: result.cookie })).status).toBe(403)
+    db.prepare("UPDATE users SET role = 'user'").run()
+    const headers = { Cookie: result.cookie, 'X-CSRF-Token': result.csrfToken }
+    expect((await fetch(`${base}/api/admin/announcements`, { headers })).status).toBe(403)
+    expect((await post('admin/announcements', item, headers)).status).toBe(403)
+    expect(readAnnouncements(db)).toHaveLength(1)
+  })
+
+  it('多条公告按新到旧排列，停用不公开，编辑保留 id，删除不会恢复内置公告', async () => {
+    const result = await login()
+    const headers = { Cookie: result.cookie, 'X-CSRF-Token': result.csrfToken }
+    const created = await post('admin/announcements', item, headers)
+    expect(created.status).toBe(201)
+    const first = await created.json()
+    const second = await (await post('admin/announcements', { ...item, title: '第二条公告' }, headers)).json()
+    expect((await (await fetch(`${base}/api/announcements`)).json()).map((value: { id: string }) => value.id)).toEqual([second.id, first.id, '2026-11-seedream'])
+    const disabled = await post(`admin/announcements/${first.id}`, { enabled: false }, headers)
+    expect(disabled.status).toBe(200)
+    expect(await disabled.json()).toMatchObject({ ...first, enabled: false })
+    expect(await (await fetch(`${base}/api/announcements`)).json()).toHaveLength(2)
+    const edited = await post(`admin/announcements/${second.id}`, { title: '已修改', action: { label: '帮助', url: 'https://example.com/help' } }, headers)
+    expect(await edited.json()).toMatchObject({ id: second.id, title: '已修改', content: item.content })
+    expect(await (await fetch(`${base}/api/admin/announcements`, { headers })).json()).toHaveLength(3)
+    expect((await post('admin/announcements/2026-11-seedream/delete', {}, headers)).status).toBe(200)
+    expect((await post('admin/announcements/2026-11-seedream/delete', {}, headers)).status).toBe(404)
+    expect(await (await fetch(`${base}/api/announcements`)).json()).toHaveLength(1)
+    expect(readAnnouncements(db)).toHaveLength(2)
+    const actions = db.prepare("SELECT action, target FROM audit_logs WHERE action LIKE 'announcement.%' ORDER BY id").all()
+    expect(actions.map((value) => value.action)).toEqual(['announcement.create', 'announcement.create', 'announcement.update', 'announcement.update', 'announcement.delete'])
+    expect(actions[0].target).toBe(item.title)
+  })
+
+  it('编辑内置公告保留媒体，支持清除按钮及媒体', async () => {
+    const result = await login()
+    const headers = { Cookie: result.cookie, 'X-CSRF-Token': result.csrfToken }
+    const updated = await post('admin/announcements/2026-11-seedream', { title: '自定义公告' }, headers)
+    expect(await updated.json()).toMatchObject({ id: '2026-11-seedream', media: { src: 'announcements/models-intro-3.html' } })
+    const cleared = await post('admin/announcements/2026-11-seedream', { media: null, action: null, locales: {} }, headers)
+    const data = await cleared.json()
+    expect(data.media).toBeUndefined()
+    expect(data.action).toBeUndefined()
+    expect(data.locales).toEqual({})
+  })
+
+  it('保存完整的条件表达式和任意语言覆盖，编辑其他字段不会丢失它们', async () => {
+    const result = await login()
+    const headers = { Cookie: result.cookie, 'X-CSRF-Token': result.csrfToken }
+    const when = { all: [{ platform: 'web' }, { any: [{ language: ['zh-CN', 'en'] }, { standalone: true }] }, { not: { imageCount: { lt: 10 } } }, { version: { gte: '0.8.0' } }, { now: { lt: '2099-01-01T00:00:00Z' } }] }
+    const locales = {
+      en: { title: 'English title', content: 'English content', note: '', actionLabel: 'Read more', mediaSrc: 'announcements/intro.en.html' },
+      'zh-CN': { title: '简体中文标题', mediaSrc: 'announcements/intro.zh.html' },
+      'en-US': { content: 'US English' },
+      fr: { title: 'Titre', content: 'Contenu' },
+    }
+    const created = await post('admin/announcements', { ...item, when, locales }, headers)
+    expect(created.status).toBe(201)
+    const first = await created.json()
+    expect(first).toMatchObject({ when, locales })
+    const updated = await post(`admin/announcements/${first.id}`, { title: '修改标题' }, headers)
+    expect(await updated.json()).toMatchObject({ id: first.id, when, locales })
+    expect((await (await fetch(`${base}/api/announcements`)).json())[0]).toMatchObject({ when, locales })
+    const cleared = await post(`admin/announcements/${first.id}`, { when: null, locales: { en: locales.en } }, headers)
+    const data = await cleared.json()
+    expect(data.when).toBeUndefined()
+    expect(data.locales).toEqual({ en: locales.en })
+    expect(db.prepare('PRAGMA user_version').get()!.user_version).toBe(1)
+  })
+
+  it('多语言正文可以超过普通接口的请求大小限制', async () => {
+    const result = await login()
+    const locales = { en: { content: '文'.repeat(5000) }, 'zh-CN': { content: '字'.repeat(5000) }, fr: { content: '法'.repeat(5000) } }
+    const res = await post('admin/announcements', { ...item, content: '正'.repeat(5000), locales }, { Cookie: result.cookie, 'X-CSRF-Token': result.csrfToken })
+    expect(res.status).toBe(201)
+    expect((await res.json()).locales).toEqual(locales)
+  })
+
+  it.each([
+    { when: 'web' }, { when: { unsupported: true } }, { when: { any: [{ platform: 'web' }, { version: { gte: 'latest' } }] } },
+    { when: { imageCount: { gt: '10' } } }, { when: { now: { lt: '2026-12-28' } } },
+    { locales: { 'en_US': { title: 'Invalid' } } }, { locales: { en: { title: 'First' }, EN: { title: 'Duplicate' } } },
+    { locales: { en: { mediaSrc: 'https://other.example/intro.html' } } }, { locales: { en: { mediaSrc: '//other.example/intro.html' } } },
+  ])('拒绝非法条件和语言配置，并保留公告原数据：%j', async (patch) => {
+    const result = await login()
+    const headers = { Cookie: result.cookie, 'X-CSRF-Token': result.csrfToken }
+    const before = readAnnouncements(db)
+    expect((await post('admin/announcements/2026-11-seedream', patch, headers)).status).toBe(400)
+    expect(readAnnouncements(db)).toEqual(before)
+    expect(db.prepare("SELECT COUNT(*) AS n FROM audit_logs WHERE action LIKE 'announcement.%'").get()!.n).toBe(0)
+  })
+
+  it.each([
+    { title: '' }, { content: '' }, { content: 'x'.repeat(5001) }, { enabled: 'true' }, { id: 'injected-id' },
+    { action: { label: '执行', url: 'javascript:alert(1)' } },
+    { media: { type: 'html', src: 'https://other.example/iframe', aspectRatio: '16/9' } },
+    { media: { type: 'html', src: '//other.example/iframe', aspectRatio: '16/9' } },
+    { media: { type: 'image', src: 'announcements/test.png', aspectRatio: '0/1' } },
+    { locales: { en: { content: 123 } } },
+  ])('拒绝非法公告内容且不修改已有数据：%j', async (patch) => {
+    const result = await login()
+    expect((await post('admin/announcements', { ...item, ...patch }, { Cookie: result.cookie, 'X-CSRF-Token': result.csrfToken })).status).toBe(400)
+    expect(readAnnouncements(db)).toHaveLength(1)
+    expect(db.prepare("SELECT COUNT(*) AS n FROM audit_logs WHERE action LIKE 'announcement.%'").get()!.n).toBe(0)
+  })
+})
 
 describe('管理后台身份与权限', () => {
   it('未登录只返回空会话，管理接口拒绝访问', async () => {
@@ -110,7 +246,7 @@ describe('管理后台身份与权限', () => {
     for (const body of [null, [], { email: 'invalid', password: 'test' }, { email: 'admin@example.com', password: {} }]) {
       expect((await post('auth/login', body)).status).toBe(400)
     }
-    expect((await post('auth/login', { email: 'admin@example.com', password: 'x'.repeat(17000) })).status).toBe(413)
+    expect((await post('auth/login', { email: 'admin@example.com', password: 'x'.repeat(33000) })).status).toBe(413)
   })
 
   it('达到账号尝试上限后限流，不继续校验密码', async () => {
@@ -234,22 +370,223 @@ describe('管理后台身份与权限', () => {
     }
   })
 
-  it('SQLite 重启后保留用户，会话和迁移版本', () => {
+  it('SQLite 重启后保留用户、会话和网站设置，版本固定为 1', () => {
     const dir = mkdtempSync(join(tmpdir(), 'gip-admin-db-'))
     const path = join(dir, 'test.sqlite')
     try {
       const first = openDatabase(path)
       first.prepare('INSERT INTO users VALUES (?, ?, ?, ?, ?, ?, ?)').run('persisted', 'persist@example.com', 'User', passwordHash, 'admin', 'active', Date.now())
       first.prepare('INSERT INTO sessions VALUES (?, ?, ?, ?)').run(hashToken('saved-token'), 'persisted', 'csrf', Date.now() + 60000)
+      first.prepare("UPDATE site_settings SET name = 'Persisted Site', allow_registration = 0").run()
       first.close()
       const second = openDatabase(path)
-      expect(second.prepare('PRAGMA user_version').get()!.user_version).toBe(2)
+      expect(second.prepare('PRAGMA user_version').get()!.user_version).toBe(1)
       expect(second.prepare('SELECT email FROM users').get()!.email).toBe('persist@example.com')
       expect(second.prepare('SELECT COUNT(*) AS n FROM sessions').get()!.n).toBe(1)
+      expect(second.prepare('SELECT name, allow_registration FROM site_settings').get()).toMatchObject({ name: 'Persisted Site', allow_registration: 0 })
       second.close()
     } finally {
       unlinkSync(path)
       rmdirSync(dir)
+    }
+  })
+})
+
+describe('普通账号注册', () => {
+  it('注册只创建普通用户并签发会话，邮箱统一大小写', async () => {
+    const res = await post('auth/register', { email: ' NEW@EXAMPLE.COM ', password: 'new-secure-password' })
+    expect(res.status).toBe(201)
+    const data = await res.json()
+    expect(data.user).toMatchObject({ email: 'new@example.com', role: 'user', status: 'active' })
+    expect(data.user).not.toHaveProperty('password_hash')
+    const cookie = res.headers.get('set-cookie')!.split(';')[0]
+    const session = await fetch(`${base}/api/auth/session`, { headers: { Cookie: cookie } })
+    expect(await session.json()).toEqual(data)
+    expect((await fetch(`${base}/api/admin/settings`, { headers: { Cookie: cookie } })).status).toBe(403)
+    expect(db.prepare("SELECT COUNT(*) AS n FROM audit_logs WHERE action = 'auth.register'").get()!.n).toBe(1)
+  })
+
+  it('注册关闭或尚未初始化时不能创建账号', async () => {
+    const body = { email: 'new@example.com', password: 'new-secure-password' }
+    db.prepare('UPDATE site_settings SET allow_registration = 0').run()
+    const closed = await post('auth/register', body)
+    expect(closed.status).toBe(403)
+    expect(await closed.json()).toEqual({ error: 'registration_disabled' })
+    db.prepare('DELETE FROM users').run()
+    db.prepare('DELETE FROM app_meta').run()
+    const initial = await post('auth/register', body)
+    expect(initial.status).toBe(409)
+    expect(await initial.json()).toEqual({ error: 'bootstrap_required' })
+    expect(db.prepare('SELECT COUNT(*) AS n FROM users').get()!.n).toBe(0)
+  })
+
+  it('拒绝弱密码和角色注入，并发重复注册只产生一个账号', async () => {
+    const body = { email: 'new@example.com', password: 'new-secure-password' }
+    expect((await post('auth/register', { ...body, password: 'short' })).status).toBe(400)
+    expect((await post('auth/register', { ...body, role: 'admin' })).status).toBe(400)
+    const results = await Promise.all([post('auth/register', body), post('auth/register', body)])
+    expect(results.map((res) => res.status).sort()).toEqual([201, 409])
+    expect(db.prepare("SELECT COUNT(*) AS n FROM users WHERE email = 'new@example.com'").get()!.n).toBe(1)
+    expect(db.prepare("SELECT COUNT(*) AS n FROM users WHERE role = 'admin'").get()!.n).toBe(1)
+  })
+})
+
+describe('网站设置与 SMTP 密码', () => {
+  const settings = {
+    name: '测试网站', allowRegistration: false,
+    smtp: { host: 'smtp.example.com', port: 465, secure: true, username: 'mail-user', from: 'mail@example.com', password: 'smtp-test-secret' },
+  }
+
+  it('修改设置需要管理员权限及正确的 CSRF', async () => {
+    expect((await fetch(`${base}/api/admin/settings`)).status).toBe(401)
+    expect((await post('admin/settings', settings)).status).toBe(401)
+    const result = await login()
+    expect((await post('admin/settings', settings, { Cookie: result.cookie })).status).toBe(403)
+    db.prepare("UPDATE users SET role = 'user'").run()
+    expect((await post('admin/settings', settings, { Cookie: result.cookie, 'X-CSRF-Token': result.csrfToken })).status).toBe(403)
+    expect(db.prepare('SELECT name FROM site_settings').get()!.name).toBe('GPT Image Playground')
+  })
+
+  it('保存后公开接口只返回网站字段，密码在数据库加密且不进入响应或日志', async () => {
+    const result = await login()
+    const headers = { Cookie: result.cookie, 'X-CSRF-Token': result.csrfToken }
+    const res = await post('admin/settings', settings, headers)
+    expect(res.status).toBe(200)
+    const data = await res.json()
+    expect(data).toMatchObject({ name: settings.name, smtp: { hasPassword: true, port: 465 } })
+    expect(JSON.stringify(data)).not.toContain(settings.smtp.password)
+    const encrypted = db.prepare('SELECT smtp_password FROM site_settings').get()!.smtp_password as string
+    expect(encrypted).not.toBe(settings.smtp.password)
+    expect(decryptSecret(encrypted, secretKey)).toBe(settings.smtp.password)
+    const publicRes = await fetch(`${base}/api/site`)
+    expect(await publicRes.json()).toEqual({ name: settings.name, allowRegistration: false })
+    const logs = await fetch(`${base}/api/admin/logs`, { headers })
+    const logData = await logs.json()
+    expect(logData.items[0]).toMatchObject({ action: 'site.update', target: settings.name })
+    expect(JSON.stringify(logData)).not.toContain(settings.smtp.password)
+  })
+
+  it('密码留空保留密文，显式清除才删除，网站配置重读保持一致', async () => {
+    const result = await login()
+    const headers = { Cookie: result.cookie, 'X-CSRF-Token': result.csrfToken }
+    await post('admin/settings', settings, headers)
+    const encrypted = db.prepare('SELECT smtp_password FROM site_settings').get()!.smtp_password
+    const kept = await post('admin/settings', { ...settings, smtp: { ...settings.smtp, password: '' } }, headers)
+    expect((await kept.json()).smtp.hasPassword).toBe(true)
+    expect(db.prepare('SELECT smtp_password FROM site_settings').get()!.smtp_password).toBe(encrypted)
+    const read = await fetch(`${base}/api/admin/settings`, { headers })
+    expect((await read.json()).name).toBe(settings.name)
+    const cleared = await post('admin/settings', { ...settings, smtp: { ...settings.smtp, password: '', clearPassword: true } }, headers)
+    expect((await cleared.json()).smtp.hasPassword).toBe(false)
+    expect(db.prepare('SELECT smtp_password FROM site_settings').get()!.smtp_password).toBe('')
+  })
+
+  it('拒绝错误端口、SMTP 地址、邮箱和冲突的密码操作', async () => {
+    const result = await login()
+    const headers = { Cookie: result.cookie, 'X-CSRF-Token': result.csrfToken }
+    for (const smtp of [{ port: 0 }, { port: 65536 }, { port: 1.5 }, { host: 'https://smtp.example.com' }, { from: 'invalid' }, { clearPassword: true }]) {
+      expect((await post('admin/settings', { ...settings, smtp: { ...settings.smtp, ...smtp } }, headers)).status).toBe(400)
+    }
+    expect((await post('admin/settings', { ...settings, name: '   ' }, headers)).status).toBe(400)
+    expect(db.prepare("SELECT COUNT(*) AS n FROM audit_logs WHERE action = 'site.update'").get()!.n).toBe(0)
+  })
+})
+
+describe('用户管理', () => {
+  beforeEach(() => {
+    db.prepare('INSERT INTO users VALUES (?, ?, ?, ?, ?, ?, ?)').run('user-1', 'user@example.com', 'User', passwordHash, 'user', 'active', Date.now())
+  })
+
+  it('支持邮箱与名称搜索，通配字符按字面匹配并共用分页计数', async () => {
+    const result = await login()
+    db.prepare("UPDATE users SET name = '100%_User' WHERE id = 'user-1'").run()
+    for (const search of ['user@example', '100%_', '%_']) {
+      const res = await fetch(`${base}/api/admin/users?search=${encodeURIComponent(search)}`, { headers: { Cookie: result.cookie } })
+      const data = await res.json()
+      expect(data.total).toBe(1)
+      expect(data.items[0].id).toBe('user-1')
+    }
+    expect((await fetch(`${base}/api/admin/users?search=${'a'.repeat(101)}`, { headers: { Cookie: result.cookie } })).status).toBe(400)
+  })
+
+  it('修改接口校验权限、CSRF、输入和目标账号', async () => {
+    const body = { name: 'New User', role: 'user', status: 'active' }
+    expect((await post('admin/users/user-1', body)).status).toBe(401)
+    const result = await login()
+    expect((await post('admin/users/user-1', body, { Cookie: result.cookie })).status).toBe(403)
+    const headers = { Cookie: result.cookie, 'X-CSRF-Token': result.csrfToken }
+    expect((await post('admin/users/user-1', { ...body, role: 'root' }, headers)).status).toBe(400)
+    expect((await post('admin/users/user-1', { ...body, email: 'other@example.com' }, headers)).status).toBe(400)
+    expect((await post('admin/users/missing', body, headers)).status).toBe(404)
+    db.prepare("UPDATE users SET role = 'user' WHERE id = 'admin-1'").run()
+    expect((await post('admin/users/user-1', body, headers)).status).toBe(403)
+  })
+
+  it('停用账号撤销其会话且阻止登录，编辑行为写入日志', async () => {
+    const user = await post('auth/login', { email: 'user@example.com', password: 'a-secure-test-password' })
+    const cookie = user.headers.get('set-cookie')!.split(';')[0]
+    const admin = await login()
+    const res = await post('admin/users/user-1', { name: 'Disabled User', role: 'user', status: 'disabled' }, { Cookie: admin.cookie, 'X-CSRF-Token': admin.csrfToken })
+    expect(res.status).toBe(200)
+    expect(await res.json()).toMatchObject({ name: 'Disabled User', status: 'disabled' })
+    expect(db.prepare("SELECT COUNT(*) AS n FROM sessions WHERE user_id = 'user-1'").get()!.n).toBe(0)
+    expect((await fetch(`${base}/api/auth/session`, { headers: { Cookie: cookie } })).status).toBe(401)
+    expect((await post('auth/login', { email: 'user@example.com', password: 'a-secure-test-password' })).status).toBe(401)
+    expect(db.prepare("SELECT target FROM audit_logs WHERE action = 'user.update'").get()!.target).toBe('user@example.com')
+  })
+
+  it('提升角色与重置密码后必须重新登录，密码和摘要不出现在响应或日志', async () => {
+    await post('auth/login', { email: 'user@example.com', password: 'a-secure-test-password' })
+    const admin = await login()
+    const password = 'replacement-password'
+    const res = await post('admin/users/user-1', { name: 'User Admin', role: 'admin', status: 'active', password }, { Cookie: admin.cookie, 'X-CSRF-Token': admin.csrfToken })
+    expect(res.status).toBe(200)
+    const data = await res.json()
+    expect(data.role).toBe('admin')
+    expect(JSON.stringify(data)).not.toContain(password)
+    expect(db.prepare("SELECT COUNT(*) AS n FROM sessions WHERE user_id = 'user-1'").get()!.n).toBe(0)
+    expect((await post('auth/login', { email: 'user@example.com', password: 'a-secure-test-password' })).status).toBe(401)
+    const changed = await post('auth/login', { email: 'user@example.com', password })
+    expect(changed.status).toBe(200)
+    expect((await changed.json()).user.role).toBe('admin')
+    const logs = db.prepare('SELECT * FROM audit_logs').all()
+    expect(JSON.stringify(logs)).not.toContain(password)
+    expect(logs.some((log) => log.action === 'user.password_reset')).toBe(true)
+  })
+
+  it('保护最后一个正常管理员和当前账号，但允许修改自己的名称', async () => {
+    const admin = await login()
+    const headers = { Cookie: admin.cookie, 'X-CSRF-Token': admin.csrfToken }
+    const own = { name: 'Renamed Admin', role: 'admin', status: 'active' }
+    const last = await post('admin/users/admin-1', { ...own, role: 'user' }, headers)
+    expect(await last.json()).toEqual({ error: 'last_admin' })
+    db.prepare("UPDATE users SET role = 'admin' WHERE id = 'user-1'").run()
+    const self = await post('admin/users/admin-1', { ...own, status: 'disabled' }, headers)
+    expect(await self.json()).toEqual({ error: 'cannot_modify_self' })
+    expect((await post('admin/users/admin-1', own, headers)).status).toBe(200)
+    expect((await fetch(`${base}/api/auth/session`, { headers })).status).toBe(200)
+    const reset = await post('admin/users/admin-1', { ...own, password: 'replacement-password' }, headers)
+    expect(await reset.json()).toEqual({ error: 'cannot_modify_self' })
+  })
+
+  it('异步密码计算期间操作者失去管理员权限时拒绝修改', async () => {
+    const admin = await login()
+    let started!: () => void
+    let finish!: (value: string) => void
+    const waiting = new Promise<void>((resolve) => { started = resolve })
+    const hash = new Promise<string>((resolve) => { finish = resolve })
+    const spy = vi.spyOn(auth, 'hashPassword').mockImplementation(() => { started(); return hash })
+    try {
+      const request = post('admin/users/user-1', { name: 'Changed', role: 'admin', status: 'active', password: 'replacement-password' }, { Cookie: admin.cookie, 'X-CSRF-Token': admin.csrfToken })
+      await waiting
+      db.prepare("UPDATE users SET role = 'user' WHERE id = 'admin-1'").run()
+      finish(passwordHash)
+      const res = await request
+      expect(res.status).toBe(403)
+      expect(await res.json()).toEqual({ error: 'forbidden' })
+      expect(db.prepare("SELECT name FROM users WHERE id = 'user-1'").get()!.name).toBe('User')
+    } finally {
+      spy.mockRestore()
     }
   })
 })
@@ -310,16 +647,19 @@ describe('首次登录初始化管理员', () => {
     expect((await session.json()).bootstrapRequired).toBe(false)
   })
 
-  it('旧版数据库已有管理员时，迁移会关闭初始化', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'gip-admin-migrate-'))
+  it('版本 1 数据库重启后保留初始化标记，即使管理员已被移除', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'gip-admin-initialized-'))
     const path = join(dir, 'test.sqlite')
     try {
       const first = openDatabase(path)
       first.prepare('INSERT INTO users VALUES (?, ?, ?, ?, ?, ?, ?)').run('old', 'old@example.com', 'Old', passwordHash, 'admin', 'active', Date.now())
-      first.exec('DROP TABLE app_meta; PRAGMA user_version = 1')
+      first.prepare("INSERT INTO app_meta VALUES ('admin_initialized', 'true')").run()
+      first.prepare('DELETE FROM users').run()
       first.close()
       const second = openDatabase(path)
       expect(second.prepare("SELECT value FROM app_meta WHERE key = 'admin_initialized'").get()!.value).toBe('true')
+      expect(second.prepare('PRAGMA user_version').get()!.user_version).toBe(1)
+      expect(second.prepare('SELECT COUNT(*) AS n FROM users').get()!.n).toBe(0)
       second.close()
     } finally {
       unlinkSync(path)

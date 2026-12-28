@@ -139,7 +139,7 @@
 
 ### 管理后台
 
-后台入口为 `/admin`，支持管理员登录、退出、概览、用户列表和操作日志。
+后台入口为 `/admin`，支持概览、用户搜索与编辑、角色与状态管理、密码重置、操作日志和网站设置。登录、注册与账号信息位于「设置 → 账号」，管理员可从该处进入后台。
 
 ```bash
 npm install
@@ -155,7 +155,9 @@ npm run build
 npm start
 ```
 
-复制 `.env.example` 为 `.env.local` 可调整监听地址、端口、网站来源地址和数据库路径。公网部署时，将 `APP_ORIGIN` 设置为实际 HTTPS 域名，并由反向代理提供 HTTPS；`TRUST_PROXY` 仅填写实际代理的 IP 或网段（逗号分隔），用于识别访客地址和登录限流。数据库默认位于 `data/playground.sqlite`，升级程序时保留 `data/`。
+「管理后台 → 网站设置」可调整网站名称、注册开关和 SMTP 配置；公告在「管理后台 → 公告管理」维护。SMTP 密码加密保存，留空保留已保存的密码；实际发信、邮箱验证和找回密码将在后续阶段接入。
+
+复制 `.env.example` 为 `.env.local` 可调整监听地址、端口、网站来源地址和数据库路径。公网部署时，将 `APP_ORIGIN` 设置为实际 HTTPS 域名，并由反向代理提供 HTTPS；`TRUST_PROXY` 仅填写实际代理的 IP 或网段（逗号分隔），用于识别访客地址和登录限流。数据库默认位于 `data/playground.sqlite`，配置密钥为同目录下的 `playground.sqlite.key`，升级或备份时一起保留。
 
 `npm run dev:web` 和下方的静态部署方式只提供生图页面。
 
@@ -587,49 +589,15 @@ https://cooksleep.github.io/gpt_image_playground?provider=new-api&apiUrl={addres
 <a id="announcements"></a>
 ## 📢 公告卡片
 
-[`public/announcements.json`](public/announcements.json) 定义启动时显示的公告卡片，随应用一起打包。
+在「管理后台 → 公告管理」中新增、编辑、预览、启用、停用和删除公告。支持多条公告、Markdown 正文、补充说明、多语言内容和可选按钮；预览与首页均按当前界面语言显示。
 
-- **添加公告**：在数组中追加一个对象，媒体文件放在 `public/announcements/` 中。
-- **关闭公告**：自行部署时把该文件改为 `[]`。
+首页沿用公告卡片，依次显示启用且未读的公告，可选择「下一条」或「知道了」。内置模型介绍公告及其媒体可在后台修改或停用；公告保存在数据库中。
 
-| 字段 | 说明 |
-|------|------|
-| `id` | 必填，唯一标识；已读记录按 id 保存，换 id 才会再次提示 |
-| `title` | 必填，标题 |
-| `content` | 必填，Markdown 正文 |
-| `note` | 可选，正文下方的次要说明（纯文本） |
-| `when` | 可选，显示条件，缺省时总是显示 |
-| `action` | 可选，主按钮 `{ "label": "查看说明", "url": "https://..." }` |
-| `media` | 可选，卡片顶部的媒体 `{ "type": "html" \| "image", "src": "announcements/xxx.html", "aspectRatio": "16/9" }` |
-| `locales` | 可选，按语言代码（如 `"en"`、`"zh-CN"`）覆盖展示文案与媒体地址，支持 `title`、`content`、`note`、`actionLabel`、`mediaSrc`，同一 `id` 共享已读状态 |
+媒体使用网站内的相对路径，例如 `announcements/example.html`，可选择 HTML 或图片，并设置宽高比。
 
-`media.src` 为不以 `/` 开头的相对路径；`html` 页面需引用同目录下的外部 `.css`、`.js` 文件。
+「显示条件（when）」支持原有 JSON 条件表达式，留空始终显示。变量包括 `platform`、`os`、`language`、`version`、`imageCount`、`taskCount`、`standalone`、`now`，可用 `all`、`any`、`not` 组合，以及 `eq`、`ne`、`in`、`gt`、`gte`、`lt`、`lte` 比较。例如 `{ "imageCount": { "gte": 10 }, "language": ["zh-CN", "en"] }`。
 
-`when` 是一个对象，每个键都要满足：
-
-- 值可以是字面量（等于）、数组（等于其中之一）或运算对象 `{ "eq" | "ne" | "gt" | "gte" | "lt" | "lte" | "in": 值 }`。
-- 可用 `all`、`any`、`not` 组合条件。
-- 条件写错时该条公告不显示，并在控制台提示。
-
-| 变量 | 取值 |
-|------|------|
-| `platform` | `"web"` |
-| `os` | `"windows"`、`"macos"`、`"linux"`、`"android"`、`"ios"` 或 `"other"` |
-| `language` | 应用当前界面语言，`"zh-CN"` 或 `"en"` |
-| `version` | 当前应用版本，如 `{ "gte": "0.8.0" }` |
-| `imageCount` | 画廊中成功生成的图片数 |
-| `taskCount` | 画廊任务数 |
-| `standalone` | 网页版是否以 PWA 方式运行 |
-| `now` | 当前时间，写带时区的 ISO 时间，如 `{ "lt": "2026-12-01T00:00:00+08:00" }` |
-
-示例：
-
-```json
-[
-  { "id": "web-windows", "title": "网页版 Windows 用户", "content": "……", "when": { "platform": "web", "os": "windows" } },
-  { "id": "power-user", "title": "已生成超过 100 张图片", "content": "……", "when": { "imageCount": { "gt": 100 } } }
-]
-```
+「多语言内容（locales）」支持添加、移除语言代码，并覆盖标题、正文、补充说明、按钮文字和媒体路径。支持 `en`、`zh-CN`、`en-US` 等语言代码；未设置的字段沿用默认内容，同一公告共用已读状态。
 
 ---
 

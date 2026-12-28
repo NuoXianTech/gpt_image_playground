@@ -9,7 +9,7 @@ export function openDatabase(path: string) {
     if (path !== ':memory:') chmodSync(path, 0o600)
     db.exec('PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL')
     const version = db.prepare('PRAGMA user_version').get() as { user_version: number }
-    if (version.user_version > 2) throw new Error('数据库版本高于当前程序支持的版本')
+    if (version.user_version > 1) throw new Error('数据库版本高于当前程序支持的版本')
     if (version.user_version === 0) inTransaction(db, () => {
       db.exec(`
         CREATE TABLE users (
@@ -34,22 +34,29 @@ export function openDatabase(path: string) {
           actor_id TEXT REFERENCES users(id) ON DELETE SET NULL,
           action TEXT NOT NULL,
           ip TEXT NOT NULL,
-          created_at INTEGER NOT NULL
+          created_at INTEGER NOT NULL,
+          target TEXT
         );
         CREATE TABLE auth_limits (
           key TEXT PRIMARY KEY,
           attempts INTEGER NOT NULL,
           expires_at INTEGER NOT NULL
         );
-        PRAGMA user_version = 1;
-      `)
-    })
-    if (version.user_version < 2) inTransaction(db, () => {
-      db.exec(`
         CREATE TABLE app_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-        INSERT INTO app_meta (key, value)
-          SELECT 'admin_initialized', 'true' WHERE EXISTS (SELECT 1 FROM users WHERE role = 'admin');
-        PRAGMA user_version = 2;
+        CREATE TABLE site_settings (
+          id INTEGER PRIMARY KEY CHECK (id = 1),
+          name TEXT NOT NULL DEFAULT 'GPT Image Playground',
+          announcement TEXT NOT NULL DEFAULT '',
+          allow_registration INTEGER NOT NULL DEFAULT 1 CHECK (allow_registration IN (0, 1)),
+          smtp_host TEXT NOT NULL DEFAULT '',
+          smtp_port INTEGER NOT NULL DEFAULT 587,
+          smtp_secure INTEGER NOT NULL DEFAULT 0 CHECK (smtp_secure IN (0, 1)),
+          smtp_username TEXT NOT NULL DEFAULT '',
+          smtp_password TEXT NOT NULL DEFAULT '',
+          smtp_from TEXT NOT NULL DEFAULT ''
+        );
+        INSERT INTO site_settings (id) VALUES (1);
+        PRAGMA user_version = 1;
       `)
     })
     return db

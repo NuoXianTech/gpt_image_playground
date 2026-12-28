@@ -4,6 +4,7 @@ import { detectOs, filterAnnouncements, localizeAnnouncement, parseAnnouncements
 import { getAppBase } from '../lib/appBase'
 import { getLanguage, useLanguage } from '../lib/i18n'
 import { readLocal, writeLocal } from '../lib/localRecord'
+import { adminRequest } from '../lib/adminApi'
 import { countSuccessfulOutputImages, isAgentTask, useStore } from '../store'
 
 const DISMISSED_KEY = 'dismissed-announcements'
@@ -26,8 +27,6 @@ function getContext(): AnnouncementContext {
   }
 }
 
-let loaded = false
-
 /** 任务加载完成（ready）后读取一次公告，返回待显示的未读公告和标记已读的方法；读取失败时静默 */
 export function useAnnouncements(ready: boolean) {
   const language = useLanguage()
@@ -35,20 +34,19 @@ export function useAnnouncements(ready: boolean) {
   const [dismissed, setDismissed] = useState(() => parseDismissedAnnouncements(readLocal(DISMISSED_KEY)))
 
   useEffect(() => {
-    // 开发模式下 StrictMode 会执行两次 effect，用模块级标记保证只请求一次
-    if (!ready || loaded) return
-    loaded = true
+    if (!ready) return
+    const controller = new AbortController()
     void (async () => {
       try {
-        // 网页版重新部署后可能被 HTTP 缓存挡住，绕过缓存
-        const res = await fetch(`${APP_BASE}announcements.json`, { cache: 'no-store' })
-        if (!res.ok) throw new Error(`HTTP ${res.status}`)
+        const data = await adminRequest<unknown>('announcements', { signal: controller.signal })
         // 条件只在启动时求值一次，之后生成图片等变化不会让公告突然出现或消失
-        setList(filterAnnouncements(parseAnnouncements(await res.json(), APP_BASE), getContext(), dismissed))
+        if (!controller.signal.aborted) setList(filterAnnouncements(parseAnnouncements(data, APP_BASE), getContext(), dismissed))
       } catch (err) {
+        if (controller.signal.aborted) return
         console.warn('读取公告失败：', err)
       }
     })()
+    return () => controller.abort()
   }, [ready])
 
   const pending = list
