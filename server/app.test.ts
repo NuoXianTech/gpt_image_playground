@@ -585,7 +585,7 @@ describe('用户管理', () => {
     const ownHeaders = { Cookie: cookie }
     const body = { name: 'User', role: 'user', status: 'active', generationConcurrency: 8 }
     expect((await fetch(`${base}/api/account/generation`)).status).toBe(401)
-    expect(await (await fetch(`${base}/api/account/generation`, { headers: ownHeaders })).json()).toEqual({ generationConcurrency: 4 })
+    expect(await (await fetch(`${base}/api/account/generation`, { headers: ownHeaders })).json()).toEqual({ activeRequests: 0, generationConcurrency: 4 })
     expect((await post('admin/users/user-1', body, ownHeaders)).status).toBe(403)
     const admin = await login()
     const headers = { Cookie: admin.cookie, 'X-CSRF-Token': admin.csrfToken }
@@ -595,10 +595,10 @@ describe('用户管理', () => {
     expect(list.items.find((item: { id: string }) => item.id === 'user-1').generationConcurrency).toBe(8)
     expect(list.items.find((item: { id: string }) => item.id === 'admin-1').generationConcurrency).toBeNull()
     db.prepare("INSERT INTO app_meta VALUES ('user_generation_concurrency', '2')").run()
-    expect(await (await fetch(`${base}/api/account/generation?userId=admin-1`, { headers: ownHeaders })).json()).toEqual({ generationConcurrency: 8 })
+    expect(await (await fetch(`${base}/api/account/generation?userId=admin-1`, { headers: ownHeaders })).json()).toEqual({ activeRequests: 0, generationConcurrency: 8 })
     expect(await (await post('admin/users/user-1', { name: 'Renamed', role: 'user', status: 'active' }, headers)).json()).toMatchObject({ generationConcurrency: 8 })
     expect(await (await post('admin/users/user-1', { ...body, generationConcurrency: null }, headers)).json()).toMatchObject({ generationConcurrency: null })
-    expect(await (await fetch(`${base}/api/account/generation`, { headers: ownHeaders })).json()).toEqual({ generationConcurrency: 2 })
+    expect(await (await fetch(`${base}/api/account/generation`, { headers: ownHeaders })).json()).toEqual({ activeRequests: 0, generationConcurrency: 2 })
     expect(db.prepare("SELECT value FROM app_meta WHERE key = 'user_generation_concurrency:user-1'").get()).toBeUndefined()
     expect(db.prepare('PRAGMA user_version').get()!.user_version).toBe(1)
   })
@@ -612,7 +612,7 @@ describe('用户管理', () => {
     }
     expect(db.prepare("SELECT value FROM app_meta WHERE key = 'user_generation_concurrency:user-1'").get()).toBeUndefined()
     expect(await (await post('admin/users/admin-1', { name: 'Admin', role: 'admin', status: 'active', generationConcurrency: 3 }, headers)).json()).toMatchObject({ generationConcurrency: 3 })
-    expect(await (await fetch(`${base}/api/account/generation`, { headers })).json()).toEqual({ generationConcurrency: 3 })
+    expect(await (await fetch(`${base}/api/account/generation`, { headers })).json()).toEqual({ activeRequests: 0, generationConcurrency: 3 })
     expect((await fetch(`${base}/api/auth/session`, { headers })).status).toBe(200)
   })
 

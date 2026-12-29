@@ -11,6 +11,8 @@ import ViewportTooltip from '../ViewportTooltip'
 import { SettingRow, SETTING_CARD_CLASS } from './settingFields'
 import AccountNameModal from './AccountNameModal'
 
+type GenerationUsage = { activeRequests: number; generationConcurrency: number }
+
 export default function AccountSettingsTab() {
   useLanguage()
   const session = useAccountSession()
@@ -22,29 +24,45 @@ export default function AccountSettingsTab() {
   const canRegister = Boolean(site?.allowRegistration && !session?.bootstrapRequired)
   const authMode = useAccount((s) => s.authMode)
   const [emailStatus, setEmailStatus] = useState<{ verified: boolean; available: boolean } | null>(null)
-  const [generationConcurrency, setGenerationConcurrency] = useState<number | null>(null)
+  const [usage, setUsage] = useState<GenerationUsage | null>(null)
   const [editingName, setEditingName] = useState(false)
   const nameTooltip = useTooltip()
 
   useEffect(() => { setEditingName(false) }, [session?.user?.id])
 
   useEffect(() => {
-    setGenerationConcurrency(null)
+    setUsage(null)
     if (!session?.user) return
     const controller = new AbortController()
+    let timer: number
+    let loading = false
     const load = () => {
-      void adminRequest<{ generationConcurrency: number }>('account/generation', { signal: controller.signal })
-        .then((value) => { if (!controller.signal.aborted) setGenerationConcurrency(value.generationConcurrency) })
+      if (loading || document.hidden) return
+      window.clearTimeout(timer)
+      loading = true
+      void adminRequest<GenerationUsage>('account/generation', { signal: controller.signal })
+        .then((value) => {
+          if (controller.signal.aborted) return
+          setUsage(value)
+          timer = window.setTimeout(load, 5000)
+        })
         .catch((err: unknown) => {
           if (controller.signal.aborted) return
           console.warn('生图并发加载失败', err)
           if (err instanceof AdminApiError && err.status === 401) setSession(null)
           showToast(adminErrorMessage(err), 'error')
         })
+        .finally(() => { loading = false })
     }
     load()
     window.addEventListener('focus', load)
-    return () => { controller.abort(); window.removeEventListener('focus', load) }
+    document.addEventListener('visibilitychange', load)
+    return () => {
+      controller.abort()
+      window.clearTimeout(timer)
+      window.removeEventListener('focus', load)
+      document.removeEventListener('visibilitychange', load)
+    }
   }, [session?.user?.id, setSession, showToast])
 
   useEffect(() => {
@@ -84,7 +102,11 @@ export default function AccountSettingsTab() {
             <span className={emailStatus.verified ? 'text-tone-green' : 'text-fg-muted'}>{t(emailStatus.verified ? 'account.emailVerified' : 'account.emailUnverified')}</span>
             {!emailStatus.verified && emailStatus.available && <Button onClick={() => openAuth('verify')}>{t('account.verifyEmail')}</Button>}
           </div>} />}
-          {generationConcurrency !== null && <SettingRow className="py-4" label={t('account.generationConcurrency')} control={<span className="text-sm font-medium tabular-nums text-fg">{generationConcurrency}</span>} />}
+          {usage && <SettingRow className="py-4" label={t('account.generationConcurrency')} control={
+            <span className="text-sm tabular-nums text-fg-muted">
+              {usage.activeRequests > 0 ? <strong className="font-bold text-fg">{usage.activeRequests}</strong> : 0}/{usage.generationConcurrency}
+            </span>
+          } />}
         </div>
         {editingName && <AccountNameModal key={session.user.id} user={session.user} onClose={() => setEditingName(false)} />}
       </> : <div className="flex flex-1 flex-col items-center justify-center gap-5 py-8 text-center">

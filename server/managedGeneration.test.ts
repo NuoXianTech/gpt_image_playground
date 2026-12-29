@@ -319,7 +319,7 @@ describe('内置渠道生图与积分结算', () => {
     db.prepare("UPDATE users SET role = 'admin' WHERE id = 'user'").run()
     const body = { name: 'User', role: 'admin', status: 'active', generationConcurrency: limits.personal }
     expect((await post('admin/users/user', body)).status).toBe(200)
-    expect(await (await fetch(`${base}/api/account/generation`, { headers: auth })).json()).toEqual({ generationConcurrency: limits.personal })
+    expect(await (await fetch(`${base}/api/account/generation`, { headers: auth })).json()).toEqual({ activeRequests: 0, generationConcurrency: limits.personal })
     const finishes: Array<() => void> = []
     reply = async () => { await new Promise<void>((resolve) => finishes.push(resolve)); return { body: { data: [{ b64_json: png }] } } }
     const requests = [input(), input(), input()]
@@ -329,7 +329,7 @@ describe('内置渠道生图与积分结算', () => {
     expect(balance()).toBe(86)
     expect(db.prepare('SELECT COUNT(*) AS total FROM credit_entries').get()!.total).toBe(2)
     expect((await post('admin/users/user', { ...body, generationConcurrency: null })).status).toBe(200)
-    expect(await (await fetch(`${base}/api/account/generation`, { headers: auth })).json()).toEqual({ generationConcurrency: 1 })
+    expect(await (await fetch(`${base}/api/account/generation`, { headers: auth })).json()).toEqual({ activeRequests: 2, generationConcurrency: 1 })
     expect(await (await post('generation/channels/channel/request', input())).json()).toEqual({ error: 'generation_user_concurrency_limit' })
     const idx = results.findIndex((res) => res.status === 202)
     expect((await post('generation/channels/channel/request', requests[idx])).status).toBe(202)
@@ -351,6 +351,8 @@ describe('内置渠道生图与积分结算', () => {
     const bodies = [input(), input()]
     const personal = await Promise.all(bodies.map((body, idx) => post(`generation/channels/${idx ? 'second' : 'channel'}/request`, body)))
     expect(personal.map((res) => res.status).sort()).toEqual([202, 429])
+    expect(await (await fetch(`${base}/api/account/generation`, { headers: auth })).json()).toEqual({ activeRequests: 1, generationConcurrency: 1 })
+    expect(await (await fetch(`${base}/api/account/generation`, { headers: other })).json()).toEqual({ activeRequests: 0, generationConcurrency: 1 })
     expect(await personal.find((res) => res.status === 429)!.json()).toEqual({ error: 'generation_user_concurrency_limit' })
     expect((await post('generation/channels/channel/request', input(), other)).status).toBe(202)
     await vi.waitFor(() => expect(calls).toHaveLength(2))
@@ -420,6 +422,7 @@ describe('内置渠道生图与积分结算', () => {
     expect(await (await generate(body)).json()).toEqual({ error: 'generation_unconfirmed' })
     expect(balance()).toBe(93)
     expect(calls).toHaveLength(1)
+    expect(await (await fetch(`${base}/api/account/generation`, { headers: auth })).json()).toEqual({ activeRequests: 0, generationConcurrency: 1 })
     streamReply = undefined
     expect((await generate()).status).toBe(200)
     expect(balance()).toBe(86)

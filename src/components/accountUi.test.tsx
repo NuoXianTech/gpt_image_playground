@@ -33,7 +33,7 @@ let dialogs: HTMLDivElement
 
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
-  vi.stubGlobal('fetch', vi.fn(async (url) => Response.json(url === '/api/account/credits' ? credits : url === '/api/account/generation' ? { generationConcurrency: 4 } : site)))
+  vi.stubGlobal('fetch', vi.fn(async (url) => Response.json(url === '/api/account/credits' ? credits : url === '/api/account/generation' ? { activeRequests: 0, generationConcurrency: 4 } : site)))
   window.history.replaceState(null, '', '/')
   useAccount.setState({ ...initialAccount, ready: true, session: { user: null, csrfToken: null, bootstrapRequired: false } }, true)
   useSiteSettings.setState({ settings: site })
@@ -443,8 +443,9 @@ it('用户编辑可指定和清除生图并发，复用有界输入且失败时�
 })
 
 it('账号只显示有效个人并发，重新聚焦时刷新，管理数据不随配置导出', async () => {
+  let activeRequests = 1
   let generationConcurrency = 6
-  vi.mocked(fetch).mockImplementation(async (url) => Response.json(url === '/api/account/generation' ? { generationConcurrency } : site))
+  vi.mocked(fetch).mockImplementation(async (url) => Response.json(url === '/api/account/generation' ? { activeRequests, generationConcurrency } : site))
   await act(async () => {
     useAccount.getState().setSession({ ...session, user: { ...user, generationConcurrency: 6 } } as AccountSession)
     useStore.getState().setShowSettings(true, 'account')
@@ -452,17 +453,18 @@ it('账号只显示有效个人并发，重新聚焦时刷新，管理数据不�
   })
   const account = dialogs.querySelector('section[aria-label="账号"]')!
   const label = Array.from(account.querySelectorAll('span')).find((el) => el.textContent === '生图并发')!
-  expect(label.nextElementSibling?.textContent).toBe('6')
+  expect(label.nextElementSibling?.textContent).toBe('1/6')
   expect(account.textContent).not.toContain('全站')
+  activeRequests = 0
   generationConcurrency = 4
   await act(async () => window.dispatchEvent(new Event('focus')))
-  expect(label.nextElementSibling?.textContent).toBe('4')
+  expect(label.nextElementSibling?.textContent).toBe('0/4')
   const { bytes } = await buildExportZip({
     options: { exportConfig: true }, exportedAt: Date.now(), settings: useStore.getState().settings,
     tasks: [], images: [], thumbnailsByImageId: new Map(), favoriteCollections: [], defaultFavoriteCollectionId: null, agentConversations: [],
   })
   const exported = JSON.stringify((await readExportZip(bytes)).manifest)
-  for (const key of ['generationConcurrency', 'userGenerationConcurrency', 'csrfToken', user.email]) expect(exported).not.toContain(key)
+  for (const key of ['activeRequests', 'generationConcurrency', 'userGenerationConcurrency', 'csrfToken', user.email]) expect(exported).not.toContain(key)
   await act(async () => useAccount.getState().setSession(null))
   expect(dialogs.textContent).not.toContain('生图并发')
 })
@@ -517,7 +519,7 @@ it('昵称保存期间切换账号，迟到结果不会覆盖新账号资料', a
   let finish!: (value: Response) => void
   vi.mocked(fetch).mockImplementation(async (url) => {
     if (url === '/api/account/profile') return new Promise<Response>((resolve) => { finish = resolve })
-    return Response.json({ generationConcurrency: 4 })
+    return Response.json({ activeRequests: 0, generationConcurrency: 4 })
   })
   await act(async () => {
     useAccount.getState().setSession(session)

@@ -15,11 +15,16 @@ export function registerManagedGenerationRoutes(app: Express, opts: { origin: st
   const db = opts.db
   const store = createImageStore(db)
   registerImageRoutes(app, opts, store)
+  // 待核对只保留账单，账号页与提交时使用同一套并发统计。
+  const pendingCounts = db.prepare("SELECT COUNT(*) AS total, COUNT(CASE WHEN user_id = ? THEN 1 END) AS personal FROM generation_requests WHERE state IN ('processing', 'queued')")
   const worker = createGenerationWorker(db, opts.secretKey, opts.origin, store)
   app.locals.stopGenerationWorker = worker.stop
-  app.use(['/api/generation', '/api/account/credits', '/api/account/checkin', '/api/admin/users'], (_req, _res, next) => { recoverGenerationRequests(db); next() })
+  app.use(['/api/generation', '/api/account/generation', '/api/account/credits', '/api/account/checkin', '/api/admin/users'], (_req, _res, next) => { recoverGenerationRequests(db); next() })
   app.get('/api/generation/channels', opts.requireAuth, (_req, res) => res.json(readGenerationCatalog(db)))
-  app.get('/api/account/generation', opts.requireAuth, (_req, res) => res.json({ generationConcurrency: readUserGenerationLimit(db, (res.locals.user as AccountUser).id).effectiveConcurrency }))
+  app.get('/api/account/generation', opts.requireAuth, (_req, res) => {
+    const userId = (res.locals.user as AccountUser).id
+    res.json({ activeRequests: Number(pendingCounts.get(userId)!.personal), generationConcurrency: readUserGenerationLimit(db, userId).effectiveConcurrency })
+  })
   app.get('/api/generation/requests/:id', opts.requireAuth, (req, res) => {
     const row = db.prepare('SELECT * FROM generation_requests WHERE id = ? AND user_id = ?').get(req.params.id as string, (res.locals.user as AccountUser).id) as GenerationRequest | undefined
     if (!row) { res.status(404).json({ error: 'not_found' }); return }
@@ -83,8 +88,7 @@ export function registerManagedGenerationRoutes(app: Express, opts: { origin: st
     const result = inTransaction(db, () => {
       const limits = readGenerationLimits(db)
       const userLimit = readUserGenerationLimit(db, userId).effectiveConcurrency
-      // 待核对只保留账单，只有执行中和异步轮询中的请求占用并发。
-      const pending = db.prepare("SELECT COUNT(*) AS total, COUNT(CASE WHEN user_id = ? THEN 1 END) AS personal FROM generation_requests WHERE state IN ('processing', 'queued')").get(userId)!
+      const pending = pendingCounts.get(userId)!
       if (valid.requested > userLimit || Number(pending.personal) >= userLimit) return 'generation_user_concurrency_limit'
       if (Number(pending.total) >= limits.generationConcurrency) return 'generation_concurrency_limit'
       const charged = valid.requested * valid.model.creditsPerImage
