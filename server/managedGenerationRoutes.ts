@@ -7,10 +7,12 @@ import { registerImageRoutes } from './imageRoutes.ts'
 import { changeCredits } from './credits.ts'
 import { inTransaction } from './database.ts'
 import { auditQueries, writeAudit } from './db/audit.ts'
-import { generationQueries } from './db/generation.ts'
-import { userQueries } from './db/users.ts'
-import { readGenerationCatalog, readGenerationConfig } from './generation.ts'
-import { createGenerationWorker, recoverGenerationRequests, sendGenerationResponse, type GenerationRequest, type StoredChannel } from './managedGenerationWorker.ts'
+import { generationQueries, type GenerationRequest } from './db/generation.ts'
+import { readGenerationCatalog, readGenerationConfig, type StoredChannel } from './generation.ts'
+import { createGenerationWorker } from './managedGenerationWorker.ts'
+import { sendGenerationResponse } from './imageResponse.ts'
+import { recoverGenerationRequests, settleGeneration } from './generationSettlement.ts'
+import { getTaskProtocol, getTaskRequestId } from './generationProtocol.ts'
 import { validateGeneration } from './managedGeneration.ts'
 import { readGenerationLimits, readUserGenerationLimit } from './siteSettings.ts'
 
@@ -23,7 +25,7 @@ export function registerManagedGenerationRoutes(app: Express, opts: { origin: st
   const worker = createGenerationWorker(db, opts.secretKey, opts.origin, store)
   app.locals.stopGenerationWorker = worker.stop
   app.use(['/api/generation', '/api/account/generation', '/api/account/credits', '/api/account/checkin', '/api/admin/users'], (_req, _res, next) => { recoverGenerationRequests(db); next() })
-  app.get('/api/generation/channels', opts.requireAuth, (_req, res) => res.json(readGenerationCatalog(db)))
+  app.get('/api/generation/channels', opts.requireAuth, (_req, res) => res.json(readGenerationCatalog(db).channels))
   app.get('/api/account/generation', opts.requireAuth, (_req, res) => {
     const userId = (res.locals.user as AccountUser).id
     res.json({ activeRequests: Number(pendingCounts.get(userId)!.personal), generationConcurrency: readUserGenerationLimit(db, userId).effectiveConcurrency })
@@ -42,18 +44,8 @@ export function registerManagedGenerationRoutes(app: Express, opts: { origin: st
   })
   app.post('/api/admin/generation/requests/:id/resolve', opts.requireAuth, opts.requireAdmin, opts.requireCsrf, (req, res) => {
     if (!req.body || !['refund', 'charge'].includes(req.body.action) || Object.keys(req.body).some((key) => key !== 'action')) { res.status(400).json({ error: 'invalid_input' }); return }
-    const result = inTransaction(db, () => {
-      const row = generationQueries(db).byId.get(req.params.id as string) as GenerationRequest | undefined
-      if (!row) return 'not_found'
-      if (row.state === 'resolved') return null
-      if (row.state !== 'unconfirmed') return 'credit_request_conflict'
-      const actorId = (res.locals.user as AccountUser).id
-      if (req.body.action === 'refund' && row.charged) changeCredits(db, { userId: row.user_id, amount: row.charged, kind: 'refund', reason: (JSON.parse(row.model) as ManagedModel).name, actorId, requestId: `generation:${row.id}:refund`, now: Date.now() })
-      generationQueries(db).resolve
-        .run(req.body.action === 'refund' ? 0 : row.charged, JSON.stringify({ error: req.body.action === 'refund' ? 'generation_failed' : 'generation_result_unavailable' }), row.id)
-      const user = userQueries(db).email.get(row.user_id)!
-      writeAudit(db, actorId, `generation.resolve.${req.body.action}`, req.ip ?? 'unknown', Date.now(), String(user.email))
-      return null
+    const result = settleGeneration(db, req.params.id as string, {
+      kind: 'review', action: req.body.action, actorId: (res.locals.user as AccountUser).id, ip: req.ip ?? 'unknown',
     })
     if (result) { res.status(result === 'not_found' ? 404 : 409).json({ error: result }); return }
     res.json({ ok: true })
@@ -66,13 +58,13 @@ export function registerManagedGenerationRoutes(app: Express, opts: { origin: st
     try { decodeURIComponent(input.path) } catch { res.status(400).json({ error: 'invalid_input' }); return }
     const userId = (res.locals.user as AccountUser).id
     const channelId = req.params.id as string
-    const poll = input.method === 'GET' ? input.path.match(/^(v1|v3)\/(images\/)?tasks\/([^/?]+)$/) : null
-    if (poll) {
-      const jobId = decodeURIComponent(poll[3])
-      const row = generationQueries(db).jobForUser.get(userId, channelId, jobId) as GenerationRequest | undefined
+    if (input.method === 'GET') {
+      const requestId = getTaskRequestId(input.path)
+      if (!requestId || input.body !== undefined || input.files !== undefined) { res.status(400).json({ error: 'invalid_input' }); return }
+      const row = generationQueries(db).jobForUser.get(userId, channelId, requestId) as GenerationRequest | undefined
       if (!row) { res.status(404).json({ error: 'not_found' }); return }
       const channel = JSON.parse(row.channel) as StoredChannel
-      if (input.body !== undefined || input.files !== undefined || input.path !== `${channel.provider === 'bytedance' ? 'v3' : 'v1'}/${channel.provider === 'sb2api-async' ? 'images/' : ''}tasks/${encodeURIComponent(jobId)}`) { res.status(400).json({ error: 'invalid_input' }); return }
+      if (input.path !== getTaskProtocol(channel).path(row.id)) { res.status(400).json({ error: 'invalid_input' }); return }
       sendGenerationResponse(db, opts.origin, res, row)
       return
     }

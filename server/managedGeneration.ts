@@ -1,18 +1,8 @@
 import type { GenerationRequestInput, ManagedModel } from './types.ts'
-import type { StoredChannel } from './managedGenerationWorker.ts'
-
-export { recoverGenerationRequests } from './managedGenerationWorker.ts'
+import type { StoredChannel } from './generation.ts'
+import { getRequestProtocol } from './generationProtocol.ts'
 
 const IMAGE_FIELDS = ['model', 'prompt', 'n', 'size', 'quality', 'moderation', 'output_format', 'output_compression', 'complexity', 'svg', 'svg[model]', 'svg[reasoning][effort]', 'frame_count', 'frame_duration_ms', 'background', 'response_format', 'stream', 'partial_images', 'image', 'mask', 'watermark', 'aspect_ratio', 'image_size', 'resolution']
-
-function getRequestProtocol(path: string, channel: StoredChannel) {
-  const version = channel.provider === 'bytedance' ? 'v3' : 'v1'
-  if (path === `${version}/responses` && ['openai', 'new-api'].includes(channel.provider)) return 'responses' as const
-  if (/^v1beta\/models\/[^/]+:(?:generateContent|streamGenerateContent)(?:\?alt=sse)?$/.test(path) && ['google', 'new-api'].includes(channel.provider)) return 'gemini' as const
-  if (channel.provider === 'sb2api-async' && /^v1\/images\/(?:generations|edits)\/async$/.test(path)) return 'sub2api' as const
-  if (channel.provider !== 'google' && channel.provider !== 'sb2api-async' && [ `${version}/images/generations`, `${version}/images/edits` ].includes(path)) return 'images' as const
-  return null
-}
 
 export function validateGeneration(input: GenerationRequestInput, channel: StoredChannel, models: ManagedModel[]) {
   const protocol = getRequestProtocol(input.path, channel)

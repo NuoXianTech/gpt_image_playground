@@ -12,7 +12,7 @@ import { authQueries, allowAttempts } from './db/auth.ts'
 import { settingsQueries } from './db/settings.ts'
 import { userQueries, listUsers } from './db/users.ts'
 import { registerAdminRoutes } from './admin.ts'
-import { readSiteSettings } from './siteSettings.ts'
+import { readPublicSiteSettings } from './siteSettings.ts'
 import { readAnnouncements, registerAnnouncementRoutes } from './announcements.ts'
 import { registerGenerationRoutes } from './generation.ts'
 import { consumeEmailCode, markEmailVerified, registerEmailRoutes } from './mail.ts'
@@ -98,10 +98,7 @@ export function createApp(opts: { db: DatabaseSync; origin: string; trustedProxi
   }
 
   app.get('/api/health', (_req, res) => res.json({ ok: true }))
-  app.get('/api/site', (_req, res) => {
-    const settings = readSiteSettings(db)
-    res.json({ name: settings.name, allowRegistration: settings.allowRegistration, emailEnabled: settings.emailEnabled, requireEmailVerification: settings.requireEmailVerification })
-  })
+  app.get('/api/site', (_req, res) => res.json(readPublicSiteSettings(db)))
   app.get('/api/announcements', (_req, res) => res.json(readAnnouncements(db).filter((item) => item.enabled)))
   app.get('/api/auth/session', (req, res) => {
     if (!readSessionToken(req)) {
@@ -185,15 +182,16 @@ export function createApp(opts: { db: DatabaseSync; origin: string; trustedProxi
       res.status(409).json({ error: 'bootstrap_required' })
       return
     }
-    if (!readSiteSettings(db).allowRegistration) {
+    if (!readPublicSiteSettings(db).allowRegistration) {
       res.status(403).json({ error: 'registration_disabled' })
       return
     }
     const hash = await hashPassword(password)
     const result = inTransaction(db, () => {
-      if (!readSiteSettings(db).allowRegistration) return 'registration_disabled'
+      const settings = readPublicSiteSettings(db)
+      if (!settings.allowRegistration) return 'registration_disabled'
       if (userQueries(db).emailTaken.get(email)) return 'email_taken'
-      const verify = readSiteSettings(db).requireEmailVerification
+      const verify = settings.requireEmailVerification
       if (verify && !consumeEmailCode(db, email, 'register', req.body.code)) return 'invalid_email_code'
       const user: AccountUser = { id: randomUUID(), email, name: email.split('@')[0], role: 'user', status: 'active', createdAt: Date.now() }
       userQueries(db).create.run(user.id, user.email, user.name, hash, user.role, user.status, user.createdAt)

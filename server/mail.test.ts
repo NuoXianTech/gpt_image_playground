@@ -140,6 +140,15 @@ it('注册验证码在创建账号的事务中消费，不能伪造、跨邮箱�
   expect(db.prepare("SELECT COUNT(*) AS n FROM app_meta WHERE key LIKE 'email_code:%'").get()!.n).toBe(0)
 })
 
+it('生图目录不可读时，公开设置、验证码邮件和注册仍可用', async () => {
+  db.exec("INSERT INTO app_meta VALUES ('generation_config', 'invalid'), ('email_verification_required', 'true')")
+  const site = await fetch(base + '/api/site')
+  expect(await site.json()).toEqual({ name: 'GPT Image Playground', allowRegistration: true, emailEnabled: true, requireEmailVerification: true })
+  const email = 'another@example.com'
+  expect((await post('auth/email-code', { email, purpose: 'register', language: 'en' })).status).toBe(200)
+  expect((await post('auth/register', { email, password: 'new-secure-password', code: lastCode() })).status).toBe(201)
+})
+
 it('验证码发送限流，重新发送使旧码失效，过期验证码和五次猜测后均不可使用', async () => {
   const body = { email: 'user@example.com', purpose: 'reset', language: 'en' }
   await post('auth/email-code', body)

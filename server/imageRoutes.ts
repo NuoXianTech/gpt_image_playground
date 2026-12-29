@@ -2,8 +2,6 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { Express, RequestHandler } from 'express'
 import type { AccountUser, AdminImage, ManagedChannel, ManagedModel } from './types.ts'
 import type { createImageStore } from './imageStore.ts'
-import { inTransaction } from './database.ts'
-import { writeAudit } from './db/audit.ts'
 import { imageQueries } from './db/images.ts'
 
 export function registerImageRoutes(app: Express, opts: { db: DatabaseSync; requireAuth: RequestHandler; requireAdmin: RequestHandler; requireCsrf: RequestHandler }, store: ReturnType<typeof createImageStore>) {
@@ -47,12 +45,10 @@ export function registerImageRoutes(app: Express, opts: { db: DatabaseSync; requ
 
   app.post('/api/admin/images/:id/delete', opts.requireAuth, opts.requireAdmin, opts.requireCsrf, (req, res) => {
     const id = req.params.id as string
-    const row = imageQueries(db).active.get(id, Date.now())
-    if (!row) { res.status(404).json({ error: 'not_found' }); return }
-    inTransaction(db, () => {
-      writeAudit(db, res.locals.user.id, 'image.delete', req.ip ?? 'unknown', Date.now(), id)
-      store.remove(id)
-    })
+    if (!store.remove(id, res.locals.user.id, req.ip ?? 'unknown')) {
+      res.status(404).json({ error: 'not_found' })
+      return
+    }
     res.json({ ok: true })
   })
 }

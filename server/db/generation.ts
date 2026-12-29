@@ -1,4 +1,27 @@
+import type { Protocol } from '../generationProtocol.ts'
 import { defineQueries } from './queries.ts'
+
+export type GenerationRequest = {
+  id: string
+  user_id: string
+  channel_id: string
+  channel: string
+  model: string
+  fingerprint: string
+  requested: number
+  price: number
+  charged: number
+  job_id: string | null
+  response_status: number | null
+  response_type: string | null
+  created_at: number
+  expires_at: number
+} & (
+  | { state: 'processing'; response_body: null }
+  | { state: 'queued'; job_id: string; response_body: string }
+  | { state: 'completed'; response_body: Protocol }
+  | { state: 'failed' | 'unconfirmed' | 'resolved'; response_body: string }
+)
 
 export const generationQueries = defineQueries((db) => ({
   recordResult: db.prepare('INSERT INTO generation_results (request_id, image_count, duration_ms) VALUES (?, ?, ?)'),
@@ -53,11 +76,6 @@ export const generationQueries = defineQueries((db) => ({
     ORDER BY r.created_at DESC LIMIT 100
   `),
   byId: db.prepare('SELECT * FROM generation_requests WHERE id = ?'),
-  resolve: db.prepare(`
-    UPDATE generation_requests
-    SET state = 'resolved', charged = ?, response_status = 409, response_type = 'application/json', response_body = ?
-    WHERE id = ?
-  `),
   jobForUser: db.prepare(`
     SELECT *
     FROM generation_requests
@@ -67,7 +85,6 @@ export const generationQueries = defineQueries((db) => ({
     INSERT INTO generation_requests (id, user_id, channel_id, channel, model, fingerprint, requested, price, charged, state, created_at, expires_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `),
-  chargeState: db.prepare('SELECT state, charged FROM generation_requests WHERE id = ?'),
   finish: db.prepare(`
     UPDATE generation_requests
     SET state = ?, charged = ?, response_status = ?, response_type = ?, response_body = ?

@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto'
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createServer } from 'node:http'
@@ -10,7 +10,7 @@ import { createApp } from './app.ts'
 import { hashToken } from './auth.ts'
 import { openDatabase } from './database.ts'
 import { encryptSecret } from './secrets.ts'
-import { recoverGenerationRequests } from './managedGeneration.ts'
+import { recoverGenerationRequests } from './generationSettlement.ts'
 import type { GenerationRequestInput } from './types.ts'
 
 // 让公网下载走本地图片服务器，保留实际请求、响应流和跳转校验。
@@ -92,7 +92,7 @@ afterEach(async () => {
 
 function saveConfig(provider = 'openai', price = 7, enabled = true) {
   db.prepare("INSERT INTO app_meta VALUES ('generation_config', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(JSON.stringify({
-    channels: [{ id: 'channel', name: '内置渠道', provider, enabled, baseUrl: `${upstreamBase}/prefix/v1`, apiKey: encryptSecret('server-secret-key', secretKey), settings: { timeout: 600, apiMode: 'images', codexCli: false, transparentBackgroundMethod: 'api' } }],
+    channels: [{ id: 'channel', name: '内置渠道', provider, enabled, baseUrl: `${upstreamBase}/prefix/${provider === 'bytedance' ? 'v3' : 'v1'}`, apiKey: encryptSecret('server-secret-key', secretKey), settings: { timeout: 600, apiMode: 'images', codexCli: false, transparentBackgroundMethod: 'api' } }],
     models: [{ id: 'model', channelId: 'channel', modelId: 'gpt-image-1', name: 'GPT Image', creditsPerImage: price, enabled: true }],
   }))
 }
@@ -138,7 +138,10 @@ describe('内置渠道生图与积分结算', () => {
       const body = input()
       const result = await (await generate(body)).json()
       expect(readdirSync(join(dir, 'images'))).toHaveLength(2)
+      const orphan = randomUUID()
+      for (const suffix of ['image', 'thumb']) writeFileSync(join(dir, 'images', orphan + '.gip-' + suffix), 'orphan')
       await restart()
+      expect(readdirSync(join(dir, 'images'))).toHaveLength(2)
       expect(await (await generate(body)).json()).toEqual(result)
       const url = base + new URL(result.data[0].url).pathname
       expect((await fetch(url, { headers: auth })).status).toBe(200)
@@ -279,6 +282,27 @@ describe('内置渠道生图与积分结算', () => {
     expect(calls).toHaveLength(1)
     expect(balance()).toBe(93)
     expect(db.prepare("SELECT actor_id, target FROM audit_logs WHERE action = 'image.delete'").get()).toEqual({ actor_id: 'other', target: id })
+  })
+
+  it('删除记录失败时回滚操作日志并保留原图、缩略图和恢复结果', async () => {
+    const body = input()
+    const result = await (await generate(body)).json()
+    const url = new URL(result.data[0].url)
+    const id = url.pathname.split('/').at(-1)
+    db.exec("UPDATE users SET role = 'admin' WHERE id = 'other'")
+    db.exec("CREATE TEMP TRIGGER reject_delete BEFORE DELETE ON generation_images BEGIN SELECT RAISE(ABORT, 'test rollback'); END")
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    expect((await post(`admin/images/${id}/delete`, {}, other)).status).toBe(500)
+    expect(db.prepare("SELECT COUNT(*) AS n FROM audit_logs WHERE action = 'image.delete'").get()!.n).toBe(0)
+    expect(await (await generate(body)).json()).toEqual(result)
+    for (const suffix of ['', '?thumbnail=1']) {
+      const image = await fetch(base + url.pathname + suffix, { headers: auth })
+      expect(image.status).toBe(200)
+      expect((await image.arrayBuffer()).byteLength).toBeGreaterThan(0)
+    }
+    db.exec('DROP TRIGGER reject_delete')
+    expect((await post(`admin/images/${id}/delete`, {}, other)).status).toBe(200)
+    expect((await generate(body)).status).toBe(410)
   })
 
   it('部分保存失败只收成功图片的积分，单张删除不影响其他结果', async () => {
@@ -435,10 +459,55 @@ describe('内置渠道生图与积分结算', () => {
     expect(balance()).toBe(86)
     db.prepare("UPDATE users SET role = 'admin' WHERE id = 'user'").run()
     for (let idx = 0; idx < 2; idx++) expect((await post(`admin/generation/requests/${body.requestId}/resolve`, { action })).status).toBe(200)
-    expect(db.prepare("SELECT ip FROM audit_logs WHERE action LIKE 'generation.resolve.%'").get()!.ip).toBe('127.0.0.1')
+    const conflict = await post(`admin/generation/requests/${body.requestId}/resolve`, { action: action === 'charge' ? 'refund' : 'charge' })
+    expect(conflict.status).toBe(409)
+    expect(await conflict.json()).toEqual({ error: 'credit_request_conflict' })
+    expect(db.prepare("SELECT ip, action FROM audit_logs WHERE action LIKE 'generation.resolve.%'").all()).toEqual([{ ip: '127.0.0.1', action: 'generation.resolve.' + action }])
     expect(db.prepare('SELECT COUNT(*) AS total FROM credit_entries').get()!.total).toBe(action === 'refund' ? 3 : 2)
     expect(balance()).toBe(action === 'refund' ? 93 : 86)
     expect(calls).toHaveLength(2)
+  })
+
+  it('零积分核对也区分同向重试和相反决定', async () => {
+    saveConfig('openai', 0)
+    streamReply = (res) => res.destroy()
+    const body = input()
+    expect(await (await generate(body)).json()).toEqual({ error: 'generation_unconfirmed' })
+    db.exec("UPDATE users SET role = 'admin' WHERE id = 'other'")
+    const path = `admin/generation/requests/${body.requestId}/resolve`
+    expect((await post(path, { action: 'charge' }, other)).status).toBe(200)
+    expect((await post(path, { action: 'charge' }, other)).status).toBe(200)
+    expect((await post(path, { action: 'refund' }, other)).status).toBe(409)
+    expect(db.prepare('SELECT COUNT(*) AS n FROM credit_entries').get()!.n).toBe(0)
+  })
+
+  it('v3 异步任务按提交时的协议恢复，本站和上游使用各自的任务 ID', async () => {
+    saveConfig('bytedance')
+    const body = input({}, 'v3/images/generations')
+    body.requestId += ':1'
+    const receipt = { data: [{ task_id: body.requestId }] }
+    reply = async () => ({ body: { data: { object: 'generation.task', id: 'upstream:42' } } })
+    expect(await (await generate(body)).json()).toEqual(receipt)
+    await stopWorker()
+    server.closeAllConnections()
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+    saveConfig('sb2api-async')
+    reply = async () => ({ body: { data: { status: 'completed', result: { images: [{ b64_json: png }] } } } })
+    const app = createApp({ db, origin: ORIGIN, secretKey })
+    stopWorker = app.locals.stopGenerationWorker
+    server = createServer(app)
+    base = await listen(server)
+    const poll = (path: string) => post('generation/channels/channel/request', { requestId: body.requestId, method: 'GET', path })
+    const id = encodeURIComponent(body.requestId)
+    expect((await poll('v1/images/tasks/' + id)).status).toBe(400)
+    expect((await poll('v3/tasks/upstream%3A42')).status).toBe(404)
+    await vi.waitFor(() => expect(calls).toHaveLength(2), { timeout: 3000 })
+    await vi.waitFor(async () => {
+      expect(await (await poll('v3/tasks/' + id)).json()).toEqual({ data: { status: 'completed', result: { images: [{ url: imageUrl }] } } })
+    })
+    expect(await (await generate(body)).json()).toEqual(receipt)
+    expect(calls.map((call) => call.path)).toEqual(['/prefix/v3/images/generations', '/prefix/v3/tasks/upstream%3A42'])
+    expect(balance()).toBe(93)
   })
 
   it('异步任务重启后保留并发名额，继续轮询且不重新提交或扣费', async () => {
@@ -471,6 +540,55 @@ describe('内置渠道生图与积分结算', () => {
     ])
     expect(balance()).toBe(93)
     expect(db.prepare('PRAGMA user_version').get()!.user_version).toBe(1)
+  })
+
+  it('结算日志写入失败时回滚差额退款、图片和统计，待核对后可全额退款', async () => {
+    db.exec(`
+      UPDATE users SET role = 'admin' WHERE id = 'other';
+      CREATE TEMP TRIGGER reject_completion BEFORE INSERT ON audit_logs WHEN NEW.action = 'generation.completed'
+      BEGIN SELECT RAISE(ABORT, 'test rollback'); END
+    `)
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const body = input({ n: 2 })
+    expect(await (await generate(body)).json()).toEqual({ error: 'generation_unconfirmed' })
+    expect(balance()).toBe(86)
+    expect(db.prepare('SELECT charged, state FROM generation_requests').get()).toEqual({ charged: 14, state: 'unconfirmed' })
+    expect(db.prepare('SELECT id FROM generation_images').all()).toEqual([])
+    expect(db.prepare('SELECT request_id FROM generation_results').all()).toEqual([])
+    expect(db.prepare('SELECT action FROM audit_logs ORDER BY id').all()).toEqual([{ action: 'generation.submit' }, { action: 'generation.unconfirmed' }])
+    expect((await post('admin/generation/requests/' + body.requestId + '/resolve', { action: 'refund' }, other)).status).toBe(200)
+    expect(balance()).toBe(100)
+    expect(db.prepare('SELECT amount FROM credit_entries ORDER BY id').all()).toEqual([{ amount: -14 }, { amount: 14 }])
+  })
+
+  it.each(['refund', 'charge', 'automatic'])('人工核对与迟到的图片交错时，以先提交的 %s 结算为准', async (first) => {
+    db.exec("UPDATE users SET role = 'admin' WHERE id = 'other'")
+    let finish!: () => void
+    streamReply = (res) => {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' })
+      res.write('data: {"type":"image_generation.partial_image","b64_json":"preview"}\n\n')
+      finish = () => res.end('data: {"type":"image_generation.completed","b64_json":"' + png + '"}\n\ndata: [DONE]\n\n')
+    }
+    const body = input()
+    expect((await post('generation/channels/channel/request', body)).status).toBe(202)
+    await vi.waitFor(() => expect(finish).toBeTypeOf('function'))
+    const stream = await fetch(base + '/api/generation/requests/' + body.requestId, { headers: { ...auth, 'Accept-Language': 'zh-CN' } })
+    expect(stream.headers.get('content-type')).toContain('text/event-stream')
+    db.exec('UPDATE generation_requests SET expires_at = 0')
+    recoverGenerationRequests(db)
+    const review = (action: string) => post('admin/generation/requests/' + body.requestId + '/resolve', { action }, other)
+    const reviewed = first !== 'automatic'
+    if (reviewed) expect((await review(first)).status).toBe(200)
+    finish()
+    const text = await stream.text()
+    if (!reviewed) expect((await review('refund')).status).toBe(409)
+    expect(text.includes('/api/images/')).toBe(!reviewed)
+    if (reviewed) expect(text).toContain(first === 'refund' ? '积分已退回' : '已确认扣费')
+    expect(balance()).toBe(first === 'refund' ? 100 : 93)
+    expect(db.prepare("SELECT COUNT(*) AS n FROM credit_entries WHERE kind = 'refund'").get()!.n).toBe(first === 'refund' ? 1 : 0)
+    expect(db.prepare('SELECT COUNT(*) AS n FROM generation_images').get()!.n).toBe(reviewed ? 0 : 1)
+    expect(db.prepare("SELECT action FROM audit_logs WHERE action LIKE 'generation.resolve.%' OR action = 'generation.completed'").all())
+      .toEqual([{ action: reviewed ? 'generation.resolve.' + first : 'generation.completed' }])
   })
 
   it('流式预览断开后可重连读取已收到的事件，最终结果先保存并结算再结束订阅', async () => {

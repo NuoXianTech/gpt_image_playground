@@ -9,7 +9,7 @@ import { writeAudit } from './db/audit.ts'
 import { settingsQueries } from './db/settings.ts'
 import { decryptSecret, encryptSecret } from './secrets.ts'
 
-type StoredChannel = Omit<ManagedChannel, 'hasApiKey'> & { apiKey: string }
+export type StoredChannel = Omit<ManagedChannel, 'hasApiKey'> & { apiKey: string }
 type StoredConfig = { models: ManagedModel[]; channels: StoredChannel[] }
 
 export function readGenerationConfig(db: DatabaseSync): StoredConfig {
@@ -18,13 +18,14 @@ export function readGenerationConfig(db: DatabaseSync): StoredConfig {
   return JSON.parse(row.value as string) as StoredConfig
 }
 
-export function readGenerationCatalog(db: DatabaseSync): GenerationChannel[] {
+export function readGenerationCatalog(db: DatabaseSync) {
   const config = readGenerationConfig(db)
   const preferred = settingsQueries(db).value.get('preferred_generation_channel')?.value
-  return config.channels.filter((channel) => channel.enabled && channel.apiKey).map((channel) => ({
+  const channels: GenerationChannel[] = config.channels.filter((channel) => channel.enabled && channel.apiKey).map((channel) => ({
     id: channel.id, name: channel.name, provider: channel.provider, settings: channel.settings,
     models: config.models.filter((model) => model.channelId === channel.id && model.enabled),
   })).filter((channel) => channel.models.length).sort((a, b) => Number(b.id === preferred) - Number(a.id === preferred))
+  return { channels, preferredChannelId: channels.find((channel) => channel.id === preferred)?.id ?? '' }
 }
 
 function writeGenerationConfig(db: DatabaseSync, config: StoredConfig) {

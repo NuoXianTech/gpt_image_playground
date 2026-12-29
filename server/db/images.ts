@@ -21,9 +21,12 @@ export const imageQueries = defineQueries((db) => ({
     WHERE i.expires_at > ?
     ORDER BY i.created_at DESC, i.rowid DESC LIMIT ? OFFSET ?
   `),
-  active: db.prepare('SELECT id FROM generation_images WHERE id = ? AND expires_at > ?'),
-  remove: db.prepare('DELETE FROM generation_images WHERE id = ?'),
-  expired: db.prepare('SELECT id FROM generation_images WHERE expires_at <= ? LIMIT 500'),
+  removeActive: db.prepare('DELETE FROM generation_images WHERE id = ? AND expires_at > ?'),
+  removeExpired: db.prepare(`
+    DELETE FROM generation_images WHERE id IN (
+      SELECT id FROM generation_images WHERE expires_at <= ? ORDER BY expires_at LIMIT 500
+    ) RETURNING id
+  `),
   exists: db.prepare('SELECT 1 FROM generation_images WHERE id = ?'),
   insert: db.prepare(`
     INSERT INTO generation_images (id, request_id, mime, width, height, bytes, metadata, created_at, expires_at)

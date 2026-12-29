@@ -10,22 +10,21 @@ import { authQueries, allowAttempts } from './db/auth.ts'
 import { settingsQueries } from './db/settings.ts'
 import { userQueries } from './db/users.ts'
 import { decryptSecret } from './secrets.ts'
-import { readSiteSettings } from './siteSettings.ts'
+import { readPublicSiteSettings, readSmtpSettings } from './siteSettings.ts'
 
 type EmailPurpose = 'register' | 'verify' | 'reset'
 type EmailCode = { hash: string; expiresAt: number; attempts: number; userId?: string; passwordHash?: string }
 
-export async function sendMail(db: DatabaseSync, secretKey: Buffer, to: string, subject: string, text: string) {
-  const settings = readSiteSettings(db)
-  if (!settings.emailEnabled) throw new Error('mail_not_configured')
-  const password = settingsQueries(db).smtpPassword.get()!.smtp_password as string
-  const local = ['localhost', '127.0.0.1', '::1'].includes(settings.smtp.host)
+async function sendMail(db: DatabaseSync, secretKey: Buffer, name: string, to: string, subject: string, text: string) {
+  const smtp = readSmtpSettings(db)
+  const password = smtp.hasPassword ? String(settingsQueries(db).smtpPassword.get()!.smtp_password) : ''
+  const local = ['localhost', '127.0.0.1', '::1'].includes(smtp.host)
   const transport = createTransport({
-    host: settings.smtp.host,
-    port: settings.smtp.port,
-    secure: settings.smtp.secure,
-    requireTLS: !local && !settings.smtp.secure,
-    ...(settings.smtp.username ? { auth: { user: settings.smtp.username, pass: password ? decryptSecret(password, secretKey) : '' } } : {}),
+    host: smtp.host,
+    port: smtp.port,
+    secure: smtp.secure,
+    requireTLS: !local && !smtp.secure,
+    ...(smtp.username ? { auth: { user: smtp.username, pass: password ? decryptSecret(password, secretKey) : '' } } : {}),
     connectionTimeout: 10000,
     greetingTimeout: 10000,
     socketTimeout: 15000,
@@ -33,7 +32,7 @@ export async function sendMail(db: DatabaseSync, secretKey: Buffer, to: string, 
     disableUrlAccess: true,
   })
   try {
-    const result = await transport.sendMail({ from: { name: settings.name, address: settings.smtp.from }, to, subject, text })
+    const result = await transport.sendMail({ from: { name, address: smtp.from }, to, subject: `${name} · ${subject}`, text })
     if (!result.accepted.length || result.rejected.length) throw new Error('mail_delivery_failed')
   } finally {
     transport.close()
@@ -76,17 +75,16 @@ function allowMail(db: DatabaseSync, ip: string, email: string) {
   ])
 }
 
-async function issueEmailCode(db: DatabaseSync, secretKey: Buffer, email: string, purpose: EmailPurpose, language: unknown, user?: { id: string; passwordHash?: string }) {
+async function issueEmailCode(db: DatabaseSync, secretKey: Buffer, name: string, email: string, purpose: EmailPurpose, language: unknown, user?: { id: string; passwordHash?: string }) {
   const key = codeKey(email, purpose)
   const code = String(randomInt(10000000, 100000000))
   const value = JSON.stringify({ hash: hashToken(`${key}:${code}`), expiresAt: Date.now() + 10 * 60 * 1000, attempts: 0, userId: user?.id, passwordHash: user?.passwordHash } satisfies EmailCode)
   settingsQueries(db).clearExpiredCodes.run(Date.now())
   settingsQueries(db).put.run(key, value)
   const english = language === 'en'
-  const name = readSiteSettings(db).name
   const action = purpose === 'reset' ? (english ? 'Reset password' : '重置密码') : (english ? 'Verify email' : '验证邮箱')
   try {
-    await sendMail(db, secretKey, email, `${name} · ${action}`, english
+    await sendMail(db, secretKey, name, email, action, english
       ? `${action} code: ${code}\n\nThis code expires in 10 minutes and can only be used once. If you did not request it, ignore this email.`
       : `${action}验证码：${code}\n\n验证码在 10 分钟内有效，仅可使用一次。如果不是您本人操作，请忽略此邮件。`)
   } catch (err) {
@@ -104,7 +102,7 @@ export function registerEmailRoutes(app: Express, opts: { db: DatabaseSync; secr
       res.status(400).json({ error: 'invalid_input' })
       return
     }
-    const settings = readSiteSettings(db)
+    const settings = readPublicSiteSettings(db)
     if (!settings.emailEnabled) { res.status(503).json({ error: 'mail_not_configured' }); return }
     if (purpose === 'register' && (!settings.allowRegistration || !settingsQueries(db).adminInitialized.get())) {
       res.status(403).json({ error: 'registration_disabled' })
@@ -114,7 +112,7 @@ export function registerEmailRoutes(app: Express, opts: { db: DatabaseSync; secr
     const user = userQueries(db).mailByEmail.get(email) as { id: string; passwordHash: string; status: string } | undefined
     if ((purpose === 'register' && user) || (purpose === 'reset' && (!user || user.status !== 'active'))) { res.json({ ok: true }); return }
     try {
-      await issueEmailCode(db, opts.secretKey, email, purpose, req.body.language, user)
+      await issueEmailCode(db, opts.secretKey, settings.name, email, purpose, req.body.language, user)
       writeAudit(db, user?.id ?? null, 'mail.code_sent', req.ip ?? 'unknown', Date.now(), purpose)
     } catch {
       console.warn('验证码邮件发送失败')
@@ -127,14 +125,15 @@ export function registerEmailRoutes(app: Express, opts: { db: DatabaseSync; secr
   app.get('/api/auth/email', opts.requireAuth, (_req, res) => {
     const user = res.locals.user as AccountUser
     const verified = settingsQueries(db).value.get(`email_verified:${user.id}`)?.value === user.email
-    res.json({ verified, available: readSiteSettings(db).emailEnabled })
+    res.json({ verified, available: readPublicSiteSettings(db).emailEnabled })
   })
   app.post('/api/auth/email/send', opts.requireAuth, opts.requireCsrf, async (req, res) => {
     const user = res.locals.user as AccountUser
-    if (!readSiteSettings(db).emailEnabled) { res.status(503).json({ error: 'mail_not_configured' }); return }
+    const settings = readPublicSiteSettings(db)
+    if (!settings.emailEnabled) { res.status(503).json({ error: 'mail_not_configured' }); return }
     if (!allowMail(db, req.ip ?? 'unknown', user.email)) { res.set('Retry-After', '60').status(429).json({ error: 'too_many_attempts' }); return }
     try {
-      await issueEmailCode(db, opts.secretKey, user.email, 'verify', req.body?.language, { id: user.id })
+      await issueEmailCode(db, opts.secretKey, settings.name, user.email, 'verify', req.body?.language, { id: user.id })
       writeAudit(db, user.id, 'mail.code_sent', req.ip ?? 'unknown', Date.now(), 'verify')
       res.json({ ok: true })
     } catch {
@@ -180,11 +179,11 @@ export function registerEmailRoutes(app: Express, opts: { db: DatabaseSync; secr
     const user = res.locals.user as AccountUser
     const email = normalizeEmail(req.body?.email)
     if (!email) { res.status(400).json({ error: 'invalid_input' }); return }
-    if (!readSiteSettings(db).emailEnabled) { res.status(503).json({ error: 'mail_not_configured' }); return }
+    const settings = readPublicSiteSettings(db)
+    if (!settings.emailEnabled) { res.status(503).json({ error: 'mail_not_configured' }); return }
     if (!allowMail(db, req.ip ?? 'unknown', email)) { res.set('Retry-After', '60').status(429).json({ error: 'too_many_attempts' }); return }
     try {
-      const name = readSiteSettings(db).name
-      await sendMail(db, opts.secretKey, email, `${name} · ${req.body.language === 'en' ? 'Test email' : '测试邮件'}`, req.body.language === 'en' ? 'The SMTP configuration is working.' : 'SMTP 配置正常，可以发送邮件。')
+      await sendMail(db, opts.secretKey, settings.name, email, req.body.language === 'en' ? 'Test email' : '测试邮件', req.body.language === 'en' ? 'The SMTP configuration is working.' : 'SMTP 配置正常，可以发送邮件。')
       writeAudit(db, user.id, 'mail.test', req.ip ?? 'unknown', Date.now(), email)
       res.json({ ok: true })
     } catch {

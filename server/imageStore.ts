@@ -4,6 +4,8 @@ import { writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
+import { inTransaction } from './database.ts'
+import { writeAudit } from './db/audit.ts'
 import { imageQueries } from './db/images.ts'
 import { ResizeFit, Transformer } from '@napi-rs/image'
 import { readImageBytes } from './imageDownload.ts'
@@ -22,25 +24,46 @@ export function createImageStore(db: DatabaseSync) {
   const dir = database ? join(dirname(database), basename(database) === 'playground.sqlite' ? 'images' : basename(database) + '.images') : join(tmpdir(), 'gip-' + randomUUID())
   const path = (id: string, thumb = false) => join(dir, id + (thumb ? '.gip-thumb' : '.gip-image'))
 
-  const remove = (id: string) => {
-    for (const thumb of [false, true]) rmSync(path(id, thumb), { force: true })
-    imageQueries(db).remove.run(id)
-  }
-  const cleanup = () => {
-    if (!db.isOpen) return
-    for (const row of imageQueries(db).expired.all(Date.now())) {
-      try { remove(String(row.id)) } catch (err) { console.warn('清理过期图片失败', err) }
+  const queries = imageQueries(db)
+  const pending = new Set<string>()
+  // 文件删除无法随 SQLite 回滚，只清理已提交删除或从未登记的文件。
+  const discard = (id: string) => {
+    pending.delete(id)
+    for (const thumb of [false, true]) {
+      try { rmSync(path(id, thumb), { force: true }) } catch (err) {
+        pending.add(id)
+        console.warn('清理图片文件失败，将重试', err)
+      }
     }
   }
-  // 进程可能在文件写入后、结算事务提交前退出。
-  const exists = imageQueries(db).exists
+
+  const remove = (id: string, actorId: string, ip: string) => {
+    const removed = inTransaction(db, () => {
+      const now = Date.now()
+      if (!queries.removeActive.run(id, now).changes) return false
+      writeAudit(db, actorId, 'image.delete', ip, now, id)
+      return true
+    })
+    if (removed) discard(id)
+    return removed
+  }
+
+  const cleanup = () => {
+    if (!db.isOpen) return
+    for (const id of [...pending]) discard(id)
+    try {
+      const expired = queries.removeExpired.all(Date.now())
+      for (const row of expired) discard(String(row.id))
+    } catch (err) { console.warn('清理过期图片失败', err) }
+  }
+  // 进程可能在写入文件后、登记前，或删除记录后、清理文件前退出。
+  const orphans = new Set<string>()
   for (const file of existsSync(dir) ? readdirSync(dir) : []) {
     const id = file.match(/^([a-f0-9-]{36})\.gip-(?:image|thumb)$/)?.[1]
-    if (!id || exists.get(id)) continue
-    try { rmSync(join(dir, file), { force: true }) }
-    catch (err) { console.warn('清理未关联图片失败', err) }
+    if (id && !queries.exists.get(id)) orphans.add(id)
   }
   cleanup()
+  for (const id of orphans) discard(id)
   const timer = setInterval(cleanup, 60_000)
   timer.unref()
 
@@ -63,13 +86,13 @@ export function createImageStore(db: DatabaseSync) {
       await writeFile(path(id, true), thumbnail, { mode: 0o600, flag: 'wx' })
       return { id, mime: 'image/' + format, width: meta.width, height: meta.height, bytes: bytes.length, metadata }
     } catch (err) {
-      remove(id)
+      discard(id)
       throw err
     }
   }
 
   return {
-    save, remove, path,
+    save, remove, discard, path,
     stop() {
       clearInterval(timer)
       if (!database) rmSync(dir, { recursive: true, force: true })

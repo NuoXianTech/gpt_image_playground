@@ -8,7 +8,7 @@ import { authQueries } from './db/auth.ts'
 import { settingsQueries } from './db/settings.ts'
 import { userQueries } from './db/users.ts'
 import { encryptSecret } from './secrets.ts'
-import { readSiteSettings, readUserGenerationLimit } from './siteSettings.ts'
+import { readPublicSiteSettings, readSiteSettings, readUserGenerationLimit } from './siteSettings.ts'
 import { MAX_CREDIT_CHANGE, readCreditSettings } from './credits.ts'
 import { readGenerationCatalog } from './generation.ts'
 
@@ -23,7 +23,7 @@ export function registerAdminRoutes(app: Express, opts: { db: DatabaseSync; requ
       || !Number.isSafeInteger(body.generationConcurrency) || body.generationConcurrency < 1 || body.generationConcurrency > 1000
       || !Number.isSafeInteger(body.imageRetentionHours) || body.imageRetentionHours < 1 || body.imageRetentionHours > 720
       || !Number.isSafeInteger(body.userGenerationConcurrency) || body.userGenerationConcurrency < 1 || body.userGenerationConcurrency > 1000
-      || typeof body.preferredChannelId !== 'string' || (body.preferredChannelId !== '' && !readGenerationCatalog(db).some((channel) => channel.id === body.preferredChannelId))
+      || typeof body.preferredChannelId !== 'string' || (body.preferredChannelId !== '' && !readGenerationCatalog(db).channels.some((channel) => channel.id === body.preferredChannelId))
       || !smtp || typeof smtp.host !== 'string' || smtp.host.length > 255 || (smtp.host && !/^[a-zA-Z0-9.:-]+$/.test(smtp.host))
       || !Number.isInteger(smtp.port) || smtp.port < 1 || smtp.port > 65535 || typeof smtp.secure !== 'boolean'
       || typeof smtp.username !== 'string' || smtp.username.length > 254 || typeof smtp.from !== 'string' || (smtp.from && !normalizeEmail(smtp.from))
@@ -32,7 +32,7 @@ export function registerAdminRoutes(app: Express, opts: { db: DatabaseSync; requ
       res.status(400).json({ error: 'invalid_input' })
       return
     }
-    const requireEmailVerification = body.requireEmailVerification ?? readSiteSettings(db).requireEmailVerification
+    const requireEmailVerification = body.requireEmailVerification ?? readPublicSiteSettings(db).requireEmailVerification
     if ((body.requireEmailVerification !== undefined && typeof body.requireEmailVerification !== 'boolean') || (requireEmailVerification && (!smtp.host || !smtp.from))) {
       res.status(400).json({ error: 'invalid_input' })
       return

@@ -26,5 +26,13 @@ export const settingsQueries = defineQueries((db) => ({
     WHERE key LIKE 'email_code:%' AND CAST(json_extract(value, '$.expiresAt') AS INTEGER) <= ?
   `),
   removeIfUnchanged: db.prepare('DELETE FROM app_meta WHERE key = ? AND value = ?'),
-  site: db.prepare('SELECT * FROM site_settings WHERE id = 1'),
+  publicSite: db.prepare(`
+    SELECT name, allow_registration, (smtp_host <> '' AND smtp_from <> '') AS email_enabled,
+      (SELECT value FROM app_meta WHERE key = 'email_verification_required') AS require_verification
+    FROM site_settings WHERE id = 1
+  `),
+  smtp: db.prepare(`
+    SELECT smtp_host, smtp_port, smtp_secure, smtp_username, smtp_from, smtp_password <> '' AS has_password
+    FROM site_settings WHERE id = 1
+  `),
 }))
