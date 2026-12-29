@@ -17,6 +17,7 @@ import { sleep } from '../lib/sleep'
 import { isRecord } from '../lib/isRecord'
 import { t } from '../i18n'
 import { apiFetch } from '../lib/platform'
+import { ManagedGenerationResultError } from '../lib/managedRequest'
 
 type ImageOutputOptions = ReturnType<typeof resolveImageSpec>['output']
 
@@ -72,6 +73,7 @@ function getTaskState(payload: unknown, poll: CustomProviderPollMapping): 'succe
 }
 
 export function isNetworkRecoverableError(err: unknown): boolean {
+  if (err instanceof ManagedGenerationResultError) return false
   if (typeof DOMException !== 'undefined' && err instanceof DOMException && err.name === 'AbortError') return true
   const message = err instanceof Error ? err.message : String(err)
   return /abort|network|failed to fetch|fetch failed|load failed|timeout|连接|断开|中断/i.test(message)

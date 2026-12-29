@@ -74,6 +74,32 @@ it('渠道复用 API 配置控件，提供 New API 与 sub2api，保存连接参
   expect(dialogs.children).toHaveLength(0)
 })
 
+it('错误处理可以增删规则、切换退款，重复状态码不能保存', async () => {
+  config.channels[0].errorRules = [{ status: 502, message: '网关错误', refund: false }]
+  await act(async () => root.render(<GenerationManagement session={session} refresh={0} onSessionChange={vi.fn()} />))
+  act(() => Array.from(app.querySelectorAll('button')).find((button) => button.textContent === '编辑')!.click())
+  const click = (text: string) => act(() => Array.from(dialogs.querySelectorAll('button')).find((button) => button.textContent === text)!.click())
+  const submit = async () => act(async () => { dialogs.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })) })
+  click('添加规则')
+  const code = dialogs.querySelectorAll<HTMLInputElement>('input[aria-label="HTTP 状态码"]')[1]
+  editInput(code, '502')
+  act(() => code.blur())
+  await submit()
+  expect(useStore.getState().toast?.message).toBe('同一配置的状态码不能重复')
+  editInput(code, '401')
+  act(() => code.blur())
+  editInput(dialogs.querySelectorAll<HTMLInputElement>('input[maxlength="120"]')[1], '无效密钥')
+  expect(dialogs.textContent).toContain('无效密钥，积分已退回')
+  click('删除')
+  const toggle = dialogs.querySelector<HTMLButtonElement>('[role="switch"][aria-label="自动退款"]')!
+  expect(toggle.getAttribute('aria-checked')).toBe('true')
+  act(() => toggle.click())
+  await submit()
+  const posts = vi.mocked(fetch).mock.calls.filter(([, opts]) => opts?.method === 'POST')
+  expect(posts).toHaveLength(1)
+  expect(JSON.parse(posts[0][1]!.body as string).errorRules).toEqual([{ status: 401, message: '无效密钥', refund: false }])
+})
+
 it('新渠道缺少密钥时显示 Toast，保存失败时保持弹窗内容', async () => {
   await act(async () => root.render(<GenerationManagement session={session} refresh={0} onSessionChange={vi.fn()} />))
   act(() => Array.from(app.querySelectorAll('button')).find((button) => button.textContent === '新增配置')!.click())

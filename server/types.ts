@@ -25,7 +25,7 @@ export type AdminOverview = {
 export type AuditEntry = {
   id: number
   actorEmail: string | null
-  action: 'admin.create' | 'auth.login' | 'auth.login_failed' | 'auth.logout' | 'auth.register' | 'auth.email_verified' | 'auth.password_reset' | 'mail.code_sent' | 'mail.test' | 'mail.failed' | 'user.update' | 'user.password_reset' | 'site.update' | 'announcement.create' | 'announcement.update' | 'announcement.delete' | 'model.create' | 'model.update' | 'model.delete' | 'channel.create' | 'channel.update' | 'channel.delete' | 'credit.checkin' | 'credit.adjustment' | 'credit.settings' | 'credit.refund' | 'generation.submit' | 'generation.completed' | 'generation.failed'
+  action: 'admin.create' | 'auth.login' | 'auth.login_failed' | 'auth.logout' | 'auth.register' | 'auth.email_verified' | 'auth.password_reset' | 'mail.code_sent' | 'mail.test' | 'mail.failed' | 'user.update' | 'user.password_reset' | 'site.update' | 'announcement.create' | 'announcement.update' | 'announcement.delete' | 'model.create' | 'model.update' | 'model.delete' | 'channel.create' | 'channel.update' | 'channel.delete' | 'credit.checkin' | 'credit.adjustment' | 'credit.settings' | 'credit.refund' | 'generation.submit' | 'generation.completed' | 'generation.failed' | 'image.delete'
   ip: string
   createdAt: number
   target: string | null
@@ -54,6 +54,7 @@ export type SiteSettings = PublicSiteSettings & {
   dailyCredits: number
   generationConcurrency: number
   userGenerationConcurrency: number
+  imageRetentionHours: number
   preferredChannelId: string
   availableConfigurations: Array<{ id: string; name: string }>
   smtp: {
@@ -64,6 +65,20 @@ export type SiteSettings = PublicSiteSettings & {
     from: string
     hasPassword: boolean
   }
+}
+
+export type AdminImage = {
+  id: string
+  email: string
+  channel: string
+  model: string
+  prompt: string
+  width: number
+  height: number
+  format: 'jpeg' | 'png' | 'webp' | 'gif' | 'svg'
+  bytes: number
+  createdAt: number
+  expiresAt: number
 }
 
 export type AdminPage<T> = {
@@ -108,7 +123,10 @@ export type ManagedModel = {
   enabled: boolean
 }
 
+export type ChannelErrorRule = { status: number; message: string; refund: boolean }
+
 export type ManagedChannel = {
+  errorRules?: ChannelErrorRule[]
   id: string
   name: string
   provider: 'openai' | 'google' | 'xai' | 'bytedance' | 'new-api' | 'sb2api-async'

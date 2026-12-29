@@ -17,6 +17,7 @@ export function registerAdminRoutes(app: Express, opts: { db: DatabaseSync; requ
     if (!body || typeof body.name !== 'string' || !body.name.trim() || body.name.trim().length > 80 || typeof body.allowRegistration !== 'boolean'
       || !Number.isSafeInteger(body.dailyCredits) || body.dailyCredits < 0 || body.dailyCredits > MAX_CREDIT_CHANGE
       || !Number.isSafeInteger(body.generationConcurrency) || body.generationConcurrency < 1 || body.generationConcurrency > 1000
+      || !Number.isSafeInteger(body.imageRetentionHours) || body.imageRetentionHours < 1 || body.imageRetentionHours > 720
       || !Number.isSafeInteger(body.userGenerationConcurrency) || body.userGenerationConcurrency < 1 || body.userGenerationConcurrency > 1000
       || typeof body.preferredChannelId !== 'string' || (body.preferredChannelId !== '' && !readGenerationCatalog(db).some((channel) => channel.id === body.preferredChannelId))
       || !smtp || typeof smtp.host !== 'string' || smtp.host.length > 255 || (smtp.host && !/^[a-zA-Z0-9.:-]+$/.test(smtp.host))
@@ -37,6 +38,7 @@ export function registerAdminRoutes(app: Express, opts: { db: DatabaseSync; requ
       const previousCredits = readCreditSettings(db).dailyCredits
       db.prepare("INSERT INTO app_meta VALUES ('daily_credits', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(String(body.dailyCredits))
       db.prepare("INSERT INTO app_meta VALUES ('generation_concurrency', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(String(body.generationConcurrency))
+      db.prepare("INSERT INTO app_meta VALUES ('image_retention_hours', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(String(body.imageRetentionHours))
       db.prepare("INSERT INTO app_meta VALUES ('user_generation_concurrency', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(String(body.userGenerationConcurrency))
       db.prepare("INSERT INTO app_meta VALUES ('email_verification_required', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(String(requireEmailVerification))
       db.prepare("INSERT INTO app_meta VALUES ('preferred_generation_channel', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(body.preferredChannelId)

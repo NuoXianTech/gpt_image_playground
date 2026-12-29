@@ -1,6 +1,6 @@
 import type { IMAGE_BACKGROUNDS, IMAGE_COMPLEXITIES, IMAGE_PARAMETER_VALUES, IMAGE_THINKING_LEVELS, OUTPUT_FORMATS } from './domain/image/parameterSchema'
 
-export type { AccountUser, AccountSession, AdminUser, AdminOverview, AuditEntry, AdminPage, PublicSiteSettings, SiteSettings, ManagedAnnouncement, ManagedModel, ManagedChannel, GenerationConfig } from '../server/types'
+export type { AccountUser, AccountSession, AdminImage, AdminUser, AdminOverview, AuditEntry, AdminPage, PublicSiteSettings, SiteSettings, ManagedAnnouncement, ManagedModel, ManagedChannel, GenerationConfig } from '../server/types'
 export type { CreditSettings, CreditAccount, CreditUser, CreditEntry, GenerationChannel, GenerationRequestInput } from '../server/types'
 
 export {

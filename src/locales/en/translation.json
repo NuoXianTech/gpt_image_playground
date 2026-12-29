@@ -1,5 +1,7 @@
 {
   "serverGeneration": {
+    "refunded": "{{message}} — credits have been refunded",
+    "held": "{{message}} — credits are on hold. Contact an administrator for review.",
     "recovering": "Reconnecting; the server is still processing the task",
     "siteTask": "Site task",
     "reconciliation": "Generation reconciliation",
@@ -39,6 +41,14 @@
     }
   },
   "admin": {
+    "images": "Images",
+    "image": {
+      "delete": "Delete image",
+      "confirm": "The user will no longer be able to recover this image from the server. Browser copies and credit history will be kept.",
+      "expires": "Expires",
+      "view": "View image",
+      "deleted": "Image deleted from the server"
+    },
     "title": "Admin panel",
     "navigation": "Admin navigation",
     "back": "Back to playground",
@@ -81,6 +91,7 @@
     "actions": {
       "generation_unconfirmed": "Generation result unconfirmed",
       "generation_resolve_charge": "Confirm generation charge",
+      "image_delete": "Deleted a site image",
       "generation_resolve_refund": "Refund generation after reconciliation",
       "generation_submit": "Submit generation",
       "generation_completed": "Generation completed",
@@ -115,10 +126,12 @@
     "errors": {
       "generation_unconfirmed": "The result is unconfirmed. Credits are held; contact an administrator.",
       "generation_concurrency_limit": "The site generation limit is reached; this request was not charged. Try again later.",
-      "generation_user_concurrency_limit": "Your generation limit is reached; this request was not charged. Wait for completion or contact an administrator.",
+      "generation_user_concurrency_limit": "This request exceeds your generation limit. No credits were charged. Request fewer images or wait for active tasks to finish.",
       "generation_result_unavailable": "An administrator confirmed the charge, but the image result is unavailable. Contact an administrator.",
       "generation_unavailable": "This configuration or model is disabled. Select another model",
       "generation_pending": "This generation is being processed. Check again later",
+      "generation_save_failed": "The image was generated but could not be saved — credits have been refunded",
+      "generation_blocked": "The request was blocked by a safety policy. Credits have been refunded.",
       "generation_failed": "Generation failed. Credits have been refunded; try again later",
       "generation_result_expired": "This request is complete and its result cache has expired. Check your history",
       "already_checked_in": "Already checked in today; come back tomorrow",
@@ -166,6 +179,14 @@
       "delete": "Delete configuration",
       "deleteConfirm": "Delete configuration “{{name}}” and its models? This cannot be undone.",
       "modelPricing": "Model credits",
+      "errorRules": "Error handling",
+      "errorRulesHint": "HTTP 4xx and 5xx errors on submission trigger a refund by default. Turn off automatic refunds for a rule to hold credits for review in “Generation reconciliation”.",
+      "addRule": "Add rule",
+      "httpStatus": "HTTP status",
+      "userMessage": "Message in image details",
+      "autoRefund": "Automatic refund",
+      "duplicateStatus": "Each status code must be unique within a configuration",
+      "messageRequired": "Enter a message for each error rule",
       "modelPricingHint": "Set the display name, credits and status for each model ID above. Removing an ID deletes its model from this configuration.",
       "hideProvider": "Hide provider",
       "hideProviderHint": "Hide the provider name in user configurations, the model list and image sources."
@@ -225,8 +246,10 @@
       "generationConcurrencyHint": "Set to 0 to use the site's per-user limit. A specified value overrides that limit and remains subject to the site-wide limit."
     },
     "site": {
+      "imageRetention": "Image retention (hours)",
+      "imageRetentionHint": "Applies to new site images only (1–720 hours). Expiration removes the server copy and keeps images saved in the browser.",
       "generationLimits": "Generation concurrency",
-      "generationLimitsHint": "Applies to site configurations and counts requests. Async and unconfirmed tasks occupy slots. New requests are rejected without a charge when a limit is reached. Changes apply immediately; submitted tasks continue running.",
+      "generationLimitsHint": "Applies to site configurations and counts requests. Only active requests and async tasks being polled occupy slots. Tasks awaiting review do not. New requests are rejected without a charge when a limit is reached. Changes apply immediately and submitted tasks continue running.",
       "generationConcurrency": "Site generation concurrency",
       "userGenerationConcurrency": "Per-user generation concurrency",
       "preferredConfiguration": "Preferred configuration",
@@ -824,8 +847,8 @@
     "clearData": "Clear data",
     "clearSelectedData": "Clear selected data",
     "configurationsTasksAndGeneratedImagesAreStored": "Configurations, tasks, and generated images are stored locally in the data folder. Cloud sync copies selected data to your configured storage.",
-    "configurationsTasksAndGeneratedImagesAreStored3": "Configurations, tasks, and generated images are stored in this browser. Cloud sync copies selected data to your configured storage.",
-    "configurationsTasksAndGeneratedImagesAreStored4": "Configurations, tasks, and generated images are stored in this browser. Your provider may also keep a copy. Export a backup before clearing site data, resetting the browser, or switching devices.",
+    "configurationsTasksAndGeneratedImagesAreStored3": "Configurations, tasks, and images are stored in this browser. Cloud sync copies selected data to your configured storage. For site configurations, the server temporarily stores images and prompts. Administrators can view and delete them.",
+    "configurationsTasksAndGeneratedImagesAreStored4": "Configurations, tasks, and images are stored in this browser. Export a backup before clearing site data or switching devices. For site configurations, the server temporarily stores images and prompts. Administrators can view and delete them.",
     "exportData": "Export data",
     "exporting": "Exporting…",
     "exportSelectedData": "Export selected data",

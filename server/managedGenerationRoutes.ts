@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import type { Express, RequestHandler } from 'express'
 import type { AccountUser, GenerationRequestInput, ManagedModel } from './types.ts'
+import { createImageStore } from './imageStore.ts'
+import { registerImageRoutes } from './imageRoutes.ts'
 import { changeCredits } from './credits.ts'
 import { inTransaction } from './database.ts'
 import { readGenerationCatalog, readGenerationConfig } from './generation.ts'
@@ -9,9 +11,11 @@ import { createGenerationWorker, recoverGenerationRequests, sendGenerationRespon
 import { validateGeneration } from './managedGeneration.ts'
 import { readGenerationLimits, readUserGenerationLimit } from './siteSettings.ts'
 
-export function registerManagedGenerationRoutes(app: Express, opts: { db: DatabaseSync; requireAuth: RequestHandler; requireAdmin: RequestHandler; requireCsrf: RequestHandler; secretKey: Buffer }) {
+export function registerManagedGenerationRoutes(app: Express, opts: { origin: string; db: DatabaseSync; requireAuth: RequestHandler; requireAdmin: RequestHandler; requireCsrf: RequestHandler; secretKey: Buffer }) {
   const db = opts.db
-  const worker = createGenerationWorker(db, opts.secretKey)
+  const store = createImageStore(db)
+  registerImageRoutes(app, opts, store)
+  const worker = createGenerationWorker(db, opts.secretKey, opts.origin, store)
   app.locals.stopGenerationWorker = worker.stop
   app.use(['/api/generation', '/api/account/credits', '/api/account/checkin', '/api/admin/users'], (_req, _res, next) => { recoverGenerationRequests(db); next() })
   app.get('/api/generation/channels', opts.requireAuth, (_req, res) => res.json(readGenerationCatalog(db)))
@@ -21,7 +25,7 @@ export function registerManagedGenerationRoutes(app: Express, opts: { db: Databa
     if (!row) { res.status(404).json({ error: 'not_found' }); return }
     res.locals.chinese = req.get('accept-language')?.startsWith('zh')
     if (req.query.phase !== 'result' && !row.job_id && worker.subscribe(row, res)) return
-    sendGenerationResponse(res, row, req.query.phase !== 'result')
+    sendGenerationResponse(db, opts.origin, res, row, req.query.phase !== 'result')
   })
   app.get('/api/admin/generation/requests', opts.requireAuth, opts.requireAdmin, (req, res) => {
     const userId = typeof req.query.userId === 'string' ? req.query.userId : ''
@@ -56,18 +60,18 @@ export function registerManagedGenerationRoutes(app: Express, opts: { db: Databa
     const poll = input.method === 'GET' ? input.path.match(/^(v1|v3)\/(images\/)?tasks\/([^/?]+)$/) : null
     if (poll) {
       const jobId = decodeURIComponent(poll[3])
-      const row = db.prepare('SELECT * FROM generation_requests WHERE user_id = ? AND channel_id = ? AND job_id = ? ORDER BY created_at DESC LIMIT 1').get(userId, channelId, jobId) as GenerationRequest | undefined
+      const row = db.prepare('SELECT * FROM generation_requests WHERE user_id = ? AND channel_id = ? AND id = ? AND job_id IS NOT NULL').get(userId, channelId, jobId) as GenerationRequest | undefined
       if (!row) { res.status(404).json({ error: 'not_found' }); return }
       const channel = JSON.parse(row.channel) as StoredChannel
       if (input.body !== undefined || input.files !== undefined || input.path !== `${channel.provider === 'bytedance' ? 'v3' : 'v1'}/${channel.provider === 'sb2api-async' ? 'images/' : ''}tasks/${encodeURIComponent(jobId)}`) { res.status(400).json({ error: 'invalid_input' }); return }
-      sendGenerationResponse(res, row)
+      sendGenerationResponse(db, opts.origin, res, row)
       return
     }
     const fingerprint = createHash('sha256').update(JSON.stringify({ channelId, path: input.path, method: input.method, body: input.body, files: input.files })).digest('hex')
     const previous = db.prepare('SELECT * FROM generation_requests WHERE id = ?').get(input.requestId) as GenerationRequest | undefined
     if (previous) {
       if (previous.user_id !== userId || previous.fingerprint !== fingerprint) { res.status(409).json({ error: 'credit_request_conflict' }); return }
-      sendGenerationResponse(res, previous, true)
+      sendGenerationResponse(db, opts.origin, res, previous, true)
       return
     }
     const config = readGenerationConfig(db)
@@ -79,8 +83,8 @@ export function registerManagedGenerationRoutes(app: Express, opts: { db: Databa
     const result = inTransaction(db, () => {
       const limits = readGenerationLimits(db)
       const userLimit = readUserGenerationLimit(db, userId).effectiveConcurrency
-      // 异步等待和结果待核对仍可能占用上游资源，完成结算后才释放名额。
-      const pending = db.prepare("SELECT COUNT(*) AS total, COUNT(CASE WHEN user_id = ? THEN 1 END) AS personal FROM generation_requests WHERE state IN ('processing', 'queued', 'unconfirmed')").get(userId)!
+      // 待核对只保留账单，只有执行中和异步轮询中的请求占用并发。
+      const pending = db.prepare("SELECT COUNT(*) AS total, COUNT(CASE WHEN user_id = ? THEN 1 END) AS personal FROM generation_requests WHERE state IN ('processing', 'queued')").get(userId)!
       if (valid.requested > userLimit || Number(pending.personal) >= userLimit) return 'generation_user_concurrency_limit'
       if (Number(pending.total) >= limits.generationConcurrency) return 'generation_concurrency_limit'
       const charged = valid.requested * valid.model.creditsPerImage

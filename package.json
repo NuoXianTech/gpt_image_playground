@@ -19,6 +19,7 @@
     "node": ">=24.0.0"
   },
   "dependencies": {
+    "@napi-rs/image": "^1.17.1",
     "@streamdown/math": "^1.0.2",
     "core-js": "^3.49.0",
     "express": "^5.3.0",

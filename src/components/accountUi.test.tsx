@@ -14,6 +14,7 @@ import { useStore } from '../store'
 import AuthModal from './AuthModal'
 import Header from './Header'
 import SettingsModal from './SettingsModal'
+import ImageManagement from './admin/ImageManagement'
 import UserManagement from './admin/UserManagement'
 import Toast from './Toast'
 
@@ -63,6 +64,26 @@ function editInput(input: HTMLInputElement, value: string) {
     input.dispatchEvent(new Event('input', { bubbles: true }))
   })
 }
+
+it('站点图片详情使用独立的服务器图片，确认删除不修改本地画廊', async () => {
+  const item = { id: 'photo', email: 'user@example.com', channel: '站点配置', model: 'test-model', format: 'png', prompt: '山顶日落', width: 800, height: 600, bytes: 15000, createdAt: Date.now(), expiresAt: Date.now() + 3600000 }
+  const tasks = useStore.getState().tasks
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json({ items: [item], page: 1, pageSize: 20, total: 1 }))
+  await act(async () => root.render(<ImageManagement session={session} refresh={0} />))
+  expect(app.querySelector('img')?.getAttribute('src')).toBe('/api/images/photo?thumbnail=1')
+  act(() => app.querySelector('button')!.click())
+  expect(dialogs.querySelector('.modal-panel img')?.getAttribute('src')).toBe('/api/images/photo')
+  expect(dialogs.textContent).toContain(item.prompt)
+  expect(dialogs.textContent).not.toContain('复用设置')
+  act(() => Array.from(dialogs.querySelectorAll('button')).find((button) => button.textContent === '删除图片')!.click())
+  expect(fetch).toHaveBeenCalledTimes(1)
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json({ ok: true })).mockResolvedValueOnce(Response.json({ items: [], page: 1, pageSize: 20, total: 0 }))
+  await act(async () => { await useStore.getState().confirmDialog!.action!(false) })
+  expect(fetch).toHaveBeenCalledWith('/api/admin/images/photo/delete', expect.objectContaining({ method: 'POST', headers: expect.objectContaining({ 'X-CSRF-Token': session.csrfToken }) }))
+  expect(dialogs.querySelector('.modal-panel')).toBeNull()
+  expect(app.querySelector('img')).toBeNull()
+  expect(useStore.getState().tasks).toBe(tasks)
+})
 
 it('从账号设置打开登录弹窗，Escape 只关闭顶层弹窗，登录后共享账号状态', async () => {
   await act(async () => {

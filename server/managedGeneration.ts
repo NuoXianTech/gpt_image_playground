@@ -55,6 +55,10 @@ export function validateGeneration(input: GenerationRequestInput, channel: Store
     config.candidateCount = 1
     if (body.tools !== undefined && (!Array.isArray(body.tools) || body.tools.length > 1 || body.tools.some((tool) => !tool || typeof tool !== 'object' || Object.keys(tool).some((key) => key !== 'googleSearch')))) return null
   } else if (Object.keys(body).some((key) => !IMAGE_FIELDS.includes(key)) || typeof body.prompt !== 'string' || !body.prompt.trim() || body.prompt.length > 64000) return null
+  if (protocol === 'images' && channel.provider === 'new-api') {
+    if (channel.settings.responseFormatB64Json) body.response_format = 'b64_json'
+    else delete body.response_format
+  }
   for (const [field, value] of [['svg[model]', channel.settings.svgModel], ['svg[reasoning][effort]', channel.settings.svgReasoningEffort]] as const) {
     if (!(field in body)) continue
     if (value) body[field] = value

@@ -56,6 +56,24 @@ describe('模型与渠道管理', () => {
     expect(db.prepare('PRAGMA user_version').get()!.user_version).toBe(1)
   })
 
+  it('错误规则只供管理员编辑，快捷启停保留规则，拒绝重复和无效输入', async () => {
+    const rule = { status: 401, message: '无效密钥', refund: true }
+    const saved = await (await post('channels', { ...channel, models: [model], errorRules: [rule] })).json()
+    expect(saved.errorRules).toEqual([rule])
+    const path = `channels/${saved.id}`
+    for (const errorRules of [null, {}, [null], [rule, rule], ...[
+      { status: 399 }, { status: 600 }, { status: 400.5 }, { status: '401' }, { refund: 1 },
+      { message: ' ' }, { message: 'a\nb' }, { message: 'a'.repeat(121) }, { extra: true },
+    ].map((patch) => [{ ...rule, ...patch }])]) {
+      expect((await post(path, { errorRules })).status).toBe(400)
+    }
+    for (const enabled of [false, true]) expect((await (await post(path, { enabled })).json()).errorRules).toEqual([rule])
+    const catalog = await (await fetch(`${base}/api/generation/channels`, { headers })).json()
+    expect(catalog[0]).not.toHaveProperty('errorRules')
+    expect(JSON.stringify(catalog)).not.toContain(rule.message)
+    expect((await (await post(path, { errorRules: [] })).json()).errorRules).toEqual([])
+  })
+
   it('模型随配置保存，同模型在不同配置使用独立名称与价格', async () => {
     const first = await (await post('channels', { ...channel, models: [model] })).json()
     const second = await (await post('channels', { ...channel, name: '第二配置', provider: 'new-api', models: [{ ...model, name: '另一个名称', creditsPerImage: 12 }] })).json()

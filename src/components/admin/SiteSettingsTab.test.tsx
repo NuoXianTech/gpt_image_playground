@@ -20,7 +20,7 @@ let app: HTMLDivElement
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   setLanguage('zh-CN')
-  settings = { name: 'Site', allowRegistration: true, emailEnabled: true, requireEmailVerification: false, dailyCredits: 10, generationConcurrency: 16, userGenerationConcurrency: 4, preferredChannelId: '', availableConfigurations: [{ id: 'first', name: '配置一' }, { id: 'second', name: '配置二' }], smtp: { host: 'smtp.example.com', port: 587, secure: false, username: 'mail-user', from: 'sender@example.com', hasPassword: true } }
+  settings = { name: 'Site', allowRegistration: true, emailEnabled: true, requireEmailVerification: false, dailyCredits: 10, generationConcurrency: 16, userGenerationConcurrency: 4, imageRetentionHours: 24, preferredChannelId: '', availableConfigurations: [{ id: 'first', name: '配置一' }, { id: 'second', name: '配置二' }], smtp: { host: 'smtp.example.com', port: 587, secure: false, username: 'mail-user', from: 'sender@example.com', hasPassword: true } }
   vi.stubGlobal('fetch', vi.fn(async (url, opts) => {
     if (url === '/api/admin/mail/test') return Response.json({ ok: true })
     if (opts?.method === 'POST') settings = { ...JSON.parse(opts.body as string), emailEnabled: true }

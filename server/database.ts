@@ -96,8 +96,21 @@ export function openDatabase(path: string) {
         created_at INTEGER NOT NULL,
         expires_at INTEGER NOT NULL
       );
-      CREATE INDEX IF NOT EXISTS generation_requests_job ON generation_requests(user_id, channel_id, job_id);
       CREATE INDEX IF NOT EXISTS generation_requests_state ON generation_requests(state, created_at);
+      CREATE TABLE IF NOT EXISTS generation_images (
+        id TEXT PRIMARY KEY,
+        request_id TEXT NOT NULL REFERENCES generation_requests(id) ON DELETE CASCADE,
+        mime TEXT NOT NULL,
+        width INTEGER NOT NULL,
+        height INTEGER NOT NULL,
+        bytes INTEGER NOT NULL,
+        metadata TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS generation_images_request ON generation_images(request_id);
+      CREATE INDEX IF NOT EXISTS generation_images_expiry ON generation_images(expires_at);
+      CREATE INDEX IF NOT EXISTS generation_images_created ON generation_images(created_at DESC);
     `)
     return db
   } catch (err) {

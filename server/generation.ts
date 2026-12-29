@@ -50,7 +50,7 @@ function normalizeModel(raw: unknown, previous?: ManagedModel): ManagedModel | n
 function normalizeChannelConnection(raw: unknown, secretKey: Buffer, previous?: StoredChannel): Pick<StoredChannel, 'provider' | 'baseUrl' | 'settings' | 'apiKey'> | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
   const input = raw as Record<string, unknown>
-  if (Object.keys(input).some((key) => !['name', 'provider', 'baseUrl', 'settings', 'models', 'enabled', 'apiKey', 'clearApiKey', 'id'].includes(key))) return null
+  if (Object.keys(input).some((key) => !['name', 'provider', 'baseUrl', 'settings', 'models', 'errorRules', 'enabled', 'apiKey', 'clearApiKey', 'id'].includes(key))) return null
   const item = { ...previous, ...input }
   if (!['openai', 'google', 'xai', 'bytedance', 'new-api', 'sb2api-async'].includes(String(item.provider))
     || typeof item.baseUrl !== 'string' || item.baseUrl.length > 2000 || /[\s\x00-\x1f\\]/.test(item.baseUrl.trim())
@@ -83,7 +83,19 @@ function normalizeChannel(raw: unknown, secretKey: Buffer, previous?: StoredChan
   if (typeof item.name !== 'string' || !item.name.trim() || item.name.trim().length > 80 || typeof item.enabled !== 'boolean') return null
   const connection = normalizeChannelConnection(raw, secretKey, previous)
   if (!connection || (item.enabled && !connection.apiKey)) return null
-  return { ...connection, id: previous?.id ?? randomUUID(), name: item.name.trim(), enabled: item.enabled }
+  const rules = item.errorRules === undefined ? [] : item.errorRules
+  if (!Array.isArray(rules) || rules.length > 200) return null
+  const errorRules = []
+  const statuses = new Set<number>()
+  for (const rule of rules) {
+    if (!rule || typeof rule !== 'object' || Object.keys(rule).some((key) => !['status', 'message', 'refund'].includes(key))
+      || !Number.isInteger(rule.status) || rule.status < 400 || rule.status > 599 || statuses.has(rule.status)
+      || typeof rule.message !== 'string' || !rule.message.trim() || rule.message.length > 120 || /[\x00-\x1f\x7f]/.test(rule.message)
+      || typeof rule.refund !== 'boolean') return null
+    statuses.add(rule.status)
+    errorRules.push({ status: rule.status, message: rule.message.trim(), refund: rule.refund })
+  }
+  return { ...connection, id: previous?.id ?? randomUUID(), name: item.name.trim(), enabled: item.enabled, errorRules }
 }
 
 export function registerGenerationRoutes(app: Express, opts: { db: DatabaseSync; requireCsrf: RequestHandler; secretKey: Buffer }) {

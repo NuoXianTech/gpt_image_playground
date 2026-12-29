@@ -239,7 +239,7 @@ export function createApp(opts: { db: DatabaseSync; origin: string; trustedProxi
     res.json({ ...user, name })
   })
 
-  registerManagedGenerationRoutes(app, { db, requireAuth, requireAdmin, requireCsrf, secretKey })
+  registerManagedGenerationRoutes(app, { origin: opts.origin, db, requireAuth, requireAdmin, requireCsrf, secretKey })
   app.use('/api/admin', requireAuth, requireAdmin)
   registerEmailRoutes(app, { db, secretKey, requireAuth, requireCsrf })
   registerAdminRoutes(app, { db, requireCsrf, secretKey })

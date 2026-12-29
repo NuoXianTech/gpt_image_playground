@@ -7,6 +7,7 @@ export type ManagedRequestContext = {
 }
 
 export class ManagedGenerationPendingError extends Error {}
+export class ManagedGenerationResultError extends Error {}
 
 const contexts = new WeakMap<AbortSignal, ManagedRequestContext>()
 

@@ -7,7 +7,7 @@ import { isRecord } from '../lib/isRecord'
 import { t } from '../i18n'
 import { apiFetch } from '../lib/platform'
 import {
-  assertImageInputPayloadSize, callConcurrentImageRequests, createTimedImageRequest,
+  assertImageInputPayloadSize, callConcurrentImageRequests, collectGeneratedImages, createTimedImageRequest,
   getApiErrorMessage, maybeAppendStreamingHint, prepareImageApiRequest, rethrowTimeoutOrAbortError,
   type CallApiOptions, type CallApiResult,
 } from './imagePipeline'
@@ -234,12 +234,17 @@ async function callGoogleImageApiSingle(
     for (const item of selectedImages) {
       const outputFormat = mimeToOutputFormat(item.mime)
       const mime = outputFormat === 'svg' ? 'image/svg+xml' : item.mime
-      images.push(`data:${mime};base64,${item.data}`)
+      images.push(profile.serverChannelId && item.data.startsWith(window.location.origin + '/api/images/') ? item.data : `data:${mime};base64,${item.data}`)
       actualParamsList.push({
         aspect_ratio: params.aspect_ratio,
         ...(params.resolution ? { resolution: params.resolution } : {}),
         ...(outputFormat ? { output_format: outputFormat } : {}),
       })
+    }
+    if (profile.serverChannelId) {
+      const items = images.map((value, index) => ({ value, actualParams: actualParamsList[index] }))
+      const { downloaded, result } = await collectGeneratedImages(items, selectedImages[0].mime, opts.signal, profile.timeout)
+      return { ...result, actualParamsList: downloaded.map((item) => item.actualParams) }
     }
     return { images, actualParamsList, ...(mergedSearchGrounding ? { searchGrounding: [mergedSearchGrounding] } : {}) }
   } catch (err) {

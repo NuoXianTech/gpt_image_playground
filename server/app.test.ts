@@ -433,7 +433,7 @@ describe('普通账号注册', () => {
 
 describe('网站设置与 SMTP 密码', () => {
   const settings = {
-    name: '测试网站', allowRegistration: false, dailyCredits: 10, generationConcurrency: 16, userGenerationConcurrency: 4, preferredChannelId: '',
+    name: '测试网站', allowRegistration: false, dailyCredits: 10, generationConcurrency: 16, userGenerationConcurrency: 4, imageRetentionHours: 24, preferredChannelId: '',
     smtp: { host: 'smtp.example.com', port: 465, secure: true, username: 'mail-user', from: 'mail@example.com', password: 'smtp-test-secret' },
   }
 
@@ -495,10 +495,10 @@ describe('网站设置与 SMTP 密码', () => {
     const result = await login()
     const headers = { Cookie: result.cookie, 'X-CSRF-Token': result.csrfToken }
     expect(await (await fetch(`${base}/api/admin/settings`, { headers })).json()).toMatchObject({ generationConcurrency: 16, userGenerationConcurrency: 4 })
-    const updated = { ...settings, generationConcurrency: 8, userGenerationConcurrency: 2 }
-    expect(await (await post('admin/settings', updated, headers)).json()).toMatchObject({ generationConcurrency: 8, userGenerationConcurrency: 2 })
-    expect(await (await fetch(`${base}/api/admin/settings`, { headers })).json()).toMatchObject({ generationConcurrency: 8, userGenerationConcurrency: 2 })
-    for (const key of ['generationConcurrency', 'userGenerationConcurrency']) {
+    const updated = { ...settings, generationConcurrency: 8, userGenerationConcurrency: 2, imageRetentionHours: 72 }
+    expect(await (await post('admin/settings', updated, headers)).json()).toMatchObject({ generationConcurrency: 8, userGenerationConcurrency: 2, imageRetentionHours: 72 })
+    expect(await (await fetch(`${base}/api/admin/settings`, { headers })).json()).toMatchObject({ generationConcurrency: 8, userGenerationConcurrency: 2, imageRetentionHours: 72 })
+    for (const key of ['generationConcurrency', 'userGenerationConcurrency', 'imageRetentionHours']) {
       for (const value of [0, 1001, 1.5, '4', null, undefined]) {
         expect((await post('admin/settings', { ...updated, [key]: value }, headers)).status).toBe(400)
       }
@@ -508,6 +508,7 @@ describe('网站设置与 SMTP 密码', () => {
     const publicSettings = await (await fetch(`${base}/api/site`)).json()
     expect(publicSettings).not.toHaveProperty('generationConcurrency')
     expect(publicSettings).not.toHaveProperty('userGenerationConcurrency')
+    expect(publicSettings).not.toHaveProperty('imageRetentionHours')
     expect(db.prepare('PRAGMA user_version').get()!.user_version).toBe(1)
   })
 })

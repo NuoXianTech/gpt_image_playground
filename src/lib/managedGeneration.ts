@@ -9,7 +9,7 @@ import { AdminApiError, adminErrorMessage, adminRequest } from './adminApi'
 import { getLanguage, t } from './i18n'
 import { blobToDataUrl } from './dataUrl'
 import { sleep } from './sleep'
-import { getManagedRequestContext, ManagedGenerationPendingError } from './managedRequest'
+import { getManagedRequestContext, ManagedGenerationPendingError, ManagedGenerationResultError } from './managedRequest'
 
 export const useManagedGeneration = create<{
   userId: string | null
@@ -153,7 +153,11 @@ export async function fetchManagedGeneration(url: URL, init: RequestInit): Promi
       useAccount.getState().openAuth('login')
       throw new ManagedGenerationPendingError(adminErrorMessage(new AdminApiError('unauthorized', 401)))
     }
-    const body = await res.json().catch(() => null) as { error?: string } | null
+    const body = await res.json().catch(() => null) as { error?: string; message?: string } | null
+    if (res.status === 409 && typeof body?.message === 'string' && body.message) {
+      if (state === 'failed' && body.error === 'generation_failed') throw new ManagedGenerationResultError(t('serverGeneration.refunded', { message: body.message }))
+      if (state === 'unconfirmed' && body.error === 'generation_unconfirmed') throw new ManagedGenerationResultError(t('serverGeneration.held', { message: body.message }))
+    }
     if (res.status === 429 && (body?.error === 'generation_concurrency_limit' || body?.error === 'generation_user_concurrency_limit')) throw new Error(adminErrorMessage(new AdminApiError(body.error, res.status)))
     if (res.status === 408 || res.status === 429 || res.status >= 500) throw new ManagedGenerationPendingError(adminErrorMessage(new AdminApiError('server_error', res.status)))
     throw new Error(adminErrorMessage(new AdminApiError(body?.error ?? 'generation_failed', res.status)))
@@ -181,9 +185,9 @@ export async function fetchManagedGeneration(url: URL, init: RequestInit): Promi
     await sleep(1000, init.signal ?? undefined)
     res = await send(`/api/generation/requests/${encodeURIComponent(requestId)}?phase=${method === 'GET' ? 'result' : 'submit'}`)
   }
-  await check(res)
   const state = res.headers.get('X-Generation-State')
   if (state === 'completed' || state === 'failed' || state === 'resolved' || state === 'unconfirmed') useManagedGeneration.setState((s) => ({ revision: s.revision + 1 }))
+  await check(res)
   if (res.body) {
     const reader = res.body.getReader()
     return new Response(new ReadableStream<Uint8Array>({

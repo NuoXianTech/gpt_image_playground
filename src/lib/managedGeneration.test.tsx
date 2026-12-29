@@ -8,6 +8,7 @@ import { DEFAULT_PARAMS } from '../types'
 import { DEFAULT_SETTINGS, getActiveApiProfile, normalizeSettings } from '../store/settingsSchema'
 import { createDefaultOpenAIProfile, DEFAULT_IMAGES_MODEL, validateApiProfile } from '../providers/profileConfig'
 import { callImageApi, fetchProviderModels } from '../providers/registry'
+import { isNetworkRecoverableError } from '../providers/httpTemplate'
 import { apiFetch } from './platform'
 import { bindManagedRequestContext, ManagedGenerationPendingError } from './managedRequest'
 import { useAccount } from './account'
@@ -63,6 +64,22 @@ it('实际生图复用现有供应商，发送后端请求与 CSRF，不发送�
   expect(wire).toMatchObject({ path: 'v1/images/generations', method: 'POST', body: { model: DEFAULT_IMAGES_MODEL } })
   expect(JSON.stringify(wire)).not.toContain('personal-key')
   expect(useManagedGeneration.getState().revision).toBe(1)
+})
+
+it.each(['google', 'openai'] as const)('站点 %s 下载本站原图后保留可离线使用的图片数据和本站链接', async (provider) => {
+  const model = provider === 'google' ? 'gemini-3-pro-image-preview' : DEFAULT_IMAGES_MODEL
+  const managed = { ...channel, provider, models: [{ ...channel.models[0], modelId: model }] }
+  useManagedGeneration.setState({ userId: 'user', channels: [managed] })
+  const settings = mergeManagedProfiles(DEFAULT_SETTINGS, [managed], 'user')
+  const url = window.location.origin + '/api/images/test'
+  const result = provider === 'google'
+    ? { candidates: [{ content: { parts: [{ inlineData: { mimeType: 'image/png', data: url } }] }, finishReason: 'STOP' }] }
+    : { data: [{ url }] }
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json(result)).mockResolvedValueOnce(new Response('image', { headers: { 'Content-Type': 'image/png' } }))
+  const output = await callImageApi({ settings, prompt: 'sunset', params: DEFAULT_PARAMS, inputImageDataUrls: [] })
+  expect(output.images).toEqual(['data:image/png;base64,aW1hZ2U='])
+  expect(output.downloadedImageUrls).toEqual([url])
+  expect(output.rawImageUrls).toEqual([url])
 })
 
 it('下发配置获取模型列表使用账号接口，不要求配置名称或个人密钥', async () => {
@@ -167,6 +184,33 @@ it.each(['generation_concurrency_limit', 'generation_user_concurrency_limit'])('
   expect(result).toBeInstanceOf(Error)
   expect(result).not.toBeInstanceOf(ManagedGenerationPendingError)
   expect((result as Error).message).toContain('此请求未扣积分')
+  expect(fetch).toHaveBeenCalledTimes(1)
+})
+
+it('站点请求已失败时刷新积分余额并结束恢复', async () => {
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json({ error: 'generation_failed' }, { status: 409, headers: { 'X-Generation-State': 'failed' } }))
+  await expect(apiFetch(`${window.location.origin}/api/generation/channels/channel/v1/images/generations`, { method: 'POST', body: '{}' })).rejects.toThrow('积分已退回')
+  expect(useManagedGeneration.getState().revision).toBe(1)
+})
+
+it('站点明确拦截后提示退款，结束请求而不触发网络恢复', async () => {
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json({ error: 'generation_blocked' }, { status: 409, headers: { 'X-Generation-State': 'failed' } }))
+  const error = await apiFetch(window.location.origin + '/api/generation/channels/channel/v1/images/generations', { method: 'POST', body: '{}' }).catch((err) => err)
+  expect(error).not.toBeInstanceOf(ManagedGenerationPendingError)
+  expect(error.message).toContain('安全策略拦截，积分已退回')
+  expect(useManagedGeneration.getState().revision).toBe(1)
+})
+
+it.each([
+  ['failed', 'generation_failed', '无效密钥', '积分已退回'],
+  ['unconfirmed', 'generation_unconfirmed', '上游连接中断', '积分暂时保留'],
+])('站点配置提示 %s 显示积分状态，不触发登录或网络恢复', async (state, code, message, credits) => {
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json({ error: code, message }, { status: 409, headers: { 'X-Generation-State': state } }))
+  const error = await callImageApi({ settings: serverSettings, prompt: 'a cat', params: { ...DEFAULT_PARAMS, n: 1 }, inputImageDataUrls: [], managedRequest: { id: 'rule' } }).catch((err) => err)
+  expect(error.message).toContain(message + '，' + credits)
+  expect(isNetworkRecoverableError(error)).toBe(false)
+  expect(error).not.toBeInstanceOf(ManagedGenerationPendingError)
+  expect(useAccount.getState().session).toEqual(session)
   expect(fetch).toHaveBeenCalledTimes(1)
 })
 

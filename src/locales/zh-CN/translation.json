@@ -1,5 +1,7 @@
 {
   "serverGeneration": {
+    "refunded": "{{message}}，积分已退回",
+    "held": "{{message}}，积分暂时保留，请联系管理员核对",
     "recovering": "正在重新连接，服务端仍在处理任务",
     "siteTask": "站点任务",
     "reconciliation": "生图核对",
@@ -39,6 +41,14 @@
     }
   },
   "admin": {
+    "images": "图片管理",
+    "image": {
+      "delete": "删除图片",
+      "confirm": "删除后，用户将无法从服务器恢复这张图片。已保存在浏览器中的图片和积分记录不受影响。",
+      "expires": "过期时间",
+      "view": "查看图片",
+      "deleted": "已删除服务器上的图片"
+    },
     "title": "管理后台",
     "navigation": "后台导航",
     "back": "返回生图",
@@ -81,6 +91,7 @@
     "actions": {
       "generation_unconfirmed": "生图结果未确认",
       "generation_resolve_charge": "核对生图扣费",
+      "image_delete": "删除站点图片",
       "generation_resolve_refund": "核对生图退款",
       "generation_submit": "提交生图",
       "generation_completed": "生图完成",
@@ -115,10 +126,12 @@
     "errors": {
       "generation_unconfirmed": "结果尚未确认，积分暂时保留，请联系管理员核对",
       "generation_concurrency_limit": "全站生图并发已达上限，此请求未扣积分，请稍后重试",
-      "generation_user_concurrency_limit": "个人生图并发已达上限，此请求未扣积分，请等待任务完成或联系管理员核对",
+      "generation_user_concurrency_limit": "已超出个人生图并发上限，此请求未扣积分，请减少出图数量或等待任务完成",
       "generation_result_unavailable": "管理员已确认扣费，图片结果不可用，请联系管理员",
       "generation_unavailable": "此配置或模型已停用，请选择其他模型",
       "generation_pending": "此生图请求正在处理，请稍后查看",
+      "generation_save_failed": "图片已生成，但站点未能保存，积分已退回",
+      "generation_blocked": "请求被安全策略拦截，积分已退回",
       "generation_failed": "图像生成失败，积分已退回，请稍后重试",
       "generation_result_expired": "此请求已完成，结果缓存已过期，请在历史记录中查看",
       "already_checked_in": "今日已签到，请明天再来",
@@ -166,6 +179,14 @@
       "delete": "删除配置",
       "deleteConfirm": "删除配置「{{name}}」及其模型？此操作无法撤销。",
       "modelPricing": "模型积分",
+      "errorRules": "错误处理",
+      "errorRulesHint": "提交生图请求时，HTTP 4xx、5xx 错误默认自动退款。关闭某条规则的自动退款后，积分暂时保留，需在「生图核对」中处理。",
+      "addRule": "添加规则",
+      "httpStatus": "HTTP 状态码",
+      "userMessage": "图片详情提示",
+      "autoRefund": "自动退款",
+      "duplicateStatus": "同一配置的状态码不能重复",
+      "messageRequired": "请填写错误规则中的用户提示",
       "modelPricingHint": "为上方模型 ID 中的每个模型设置显示名称、积分和启用状态。移除模型 ID 会删除此配置的对应模型。",
       "hideProvider": "隐藏服务商",
       "hideProviderHint": "在用户端配置、模型列表和图片来源中隐藏服务商类型。"
@@ -225,8 +246,10 @@
       "generationConcurrencyHint": "设为 0 沿用网站的单用户并发；指定值后使用此上限，仍受全站并发限制。"
     },
     "site": {
+      "imageRetention": "图片保留时长（小时）",
+      "imageRetentionHint": "仅对新生成的站点图片生效，可设为 1–720 小时。到期后自动删除服务器副本，浏览器中已保存的图片不受影响。",
       "generationLimits": "生图并发",
-      "generationLimitsHint": "仅限制站点配置，按请求计数。异步处理中和结果待核对的任务占用名额；达到上限时拒绝新请求，不扣积分。调整后立即生效，已提交任务继续执行。",
+      "generationLimitsHint": "仅限制站点配置，按请求计数。执行中和异步轮询中的任务占用名额，待核对的任务不占用名额。达到上限时拒绝新请求，不扣积分。调整后立即生效，已提交任务继续执行。",
       "generationConcurrency": "全站生图并发",
       "userGenerationConcurrency": "单用户生图并发",
       "preferredConfiguration": "首选配置",
@@ -814,8 +837,8 @@
     "clearData": "清除数据",
     "clearSelectedData": "清空所选数据",
     "configurationsTasksAndGeneratedImagesAreStored": "所有的配置、任务和生成的图片默认保存在本机的数据目录中；执行云同步时，所选数据也会同步到您配置的存储服务。",
-    "configurationsTasksAndGeneratedImagesAreStored3": "所有的配置、任务和生成的图片默认保存在您的浏览器本地；执行云同步时，所选数据也会同步到您配置的存储服务。",
-    "configurationsTasksAndGeneratedImagesAreStored4": "所有的配置、任务和生成的图片均仅保存在您的浏览器本地（除非您使用的服务商存储了它们）。如果您需要清理浏览器站点数据、重置浏览器或使用其他设备，请先导出备份。",
+    "configurationsTasksAndGeneratedImagesAreStored3": "配置、任务和图片保存在本地浏览器中，云同步会将所选数据复制到您配置的存储服务。使用站点配置时，服务器会临时保存图片和提示词，管理员可查看和删除。",
+    "configurationsTasksAndGeneratedImagesAreStored4": "配置、任务和图片保存在本地浏览器中，清理站点数据或更换设备前请先导出备份。使用站点配置时，服务器会临时保存图片和提示词，管理员可查看和删除。",
     "exportData": "导出数据",
     "exporting": "导出中...",
     "exportSelectedData": "导出所选数据",

@@ -117,6 +117,14 @@ describe('图片结果参数', () => {
     }
   })
 
+  it('图片详情显示站点返回的具体错误和积分状态', async () => {
+    const error = '图片已生成，但站点未能保存，积分已退回'
+    await renderImages({ status: 'error', outputImages: [], error })
+    const detail = el.querySelector('[data-testid="detail"]')!
+    expect(detail.textContent).toContain(error)
+    expect(detail.textContent).not.toContain('生成失败')
+  })
+
   it('跨域下载受限时显示黄色成功提示并可复制原图链接', async () => {
     const url = 'https://images.example.com/image.png'
     const writeText = vi.fn().mockResolvedValue(undefined)

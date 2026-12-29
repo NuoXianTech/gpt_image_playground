@@ -6,15 +6,16 @@ import { t, useLanguage } from '../../lib/i18n'
 import { useStore } from '../../store'
 import Button from '../Button'
 import TabNavigation from '../TabNavigation'
-import { CollectionManageIcon, DatabaseIcon, HistoryIcon, InfoCircleIcon, LinkIcon, SettingsIcon } from '../icons'
+import { CollectionManageIcon, DatabaseIcon, HistoryIcon, ImageIcon, InfoCircleIcon, LinkIcon, SettingsIcon } from '../icons'
+import ImageManagement from './ImageManagement'
 import UserManagement from './UserManagement'
 import SiteSettingsTab from './SiteSettingsTab'
 import AnnouncementManagement from './AnnouncementManagement'
 import GenerationManagement from './GenerationManagement'
 
-type Tab = 'overview' | 'users' | 'logs' | 'settings' | 'announcements' | 'channels'
+type Tab = 'overview' | 'users' | 'logs' | 'settings' | 'announcements' | 'channels' | 'images'
 
-const ACTION_KEYS = { 'admin.create': 'admin_create', 'auth.login': 'auth_login', 'auth.login_failed': 'auth_login_failed', 'auth.logout': 'auth_logout', 'auth.register': 'auth_register', 'auth.email_verified': 'auth_email_verified', 'auth.password_reset': 'auth_password_reset', 'mail.code_sent': 'mail_code_sent', 'mail.test': 'mail_test', 'mail.failed': 'mail_failed', 'user.update': 'user_update', 'user.password_reset': 'user_password_reset', 'site.update': 'site_update', 'announcement.create': 'announcement_create', 'announcement.update': 'announcement_update', 'announcement.delete': 'announcement_delete', 'model.create': 'model_create', 'model.update': 'model_update', 'model.delete': 'model_delete', 'channel.create': 'channel_create', 'channel.update': 'channel_update', 'channel.delete': 'channel_delete', 'credit.checkin': 'credit_checkin', 'credit.adjustment': 'credit_adjustment', 'credit.settings': 'credit_settings', 'credit.refund': 'credit_refund', 'generation.submit': 'generation_submit', 'generation.completed': 'generation_completed', 'generation.failed': 'generation_failed', 'generation.unconfirmed': 'generation_unconfirmed', 'generation.resolve.charge': 'generation_resolve_charge', 'generation.resolve.refund': 'generation_resolve_refund' } as const
+const ACTION_KEYS = { 'image.delete': 'image_delete', 'admin.create': 'admin_create', 'auth.login': 'auth_login', 'auth.login_failed': 'auth_login_failed', 'auth.logout': 'auth_logout', 'auth.register': 'auth_register', 'auth.email_verified': 'auth_email_verified', 'auth.password_reset': 'auth_password_reset', 'mail.code_sent': 'mail_code_sent', 'mail.test': 'mail_test', 'mail.failed': 'mail_failed', 'user.update': 'user_update', 'user.password_reset': 'user_password_reset', 'site.update': 'site_update', 'announcement.create': 'announcement_create', 'announcement.update': 'announcement_update', 'announcement.delete': 'announcement_delete', 'model.create': 'model_create', 'model.update': 'model_update', 'model.delete': 'model_delete', 'channel.create': 'channel_create', 'channel.update': 'channel_update', 'channel.delete': 'channel_delete', 'credit.checkin': 'credit_checkin', 'credit.adjustment': 'credit_adjustment', 'credit.settings': 'credit_settings', 'credit.refund': 'credit_refund', 'generation.submit': 'generation_submit', 'generation.completed': 'generation_completed', 'generation.failed': 'generation_failed', 'generation.unconfirmed': 'generation_unconfirmed', 'generation.resolve.charge': 'generation_resolve_charge', 'generation.resolve.refund': 'generation_resolve_refund' } as const
 
 export default function AdminApp() {
   const language = useLanguage()
@@ -57,6 +58,7 @@ export default function AdminApp() {
     { id: 'overview' as const, icon: DatabaseIcon },
     { id: 'users' as const, icon: CollectionManageIcon },
     { id: 'channels' as const, icon: LinkIcon },
+    { id: 'images' as const, icon: ImageIcon },
     { id: 'logs' as const, icon: HistoryIcon },
     { id: 'settings' as const, icon: SettingsIcon },
     { id: 'announcements' as const, icon: InfoCircleIcon },
@@ -73,6 +75,7 @@ export default function AdminApp() {
             <Button disabled={loading} onClick={() => setRefresh((value) => value + 1)}>{t('admin.refresh')}</Button>
           </div>
           {tab === 'users' && <UserManagement session={session} refresh={refresh} onSessionChange={setSession} />}
+          {tab === 'images' && <ImageManagement session={session} refresh={refresh} />}
           {tab === 'settings' && <SiteSettingsTab session={session} refresh={refresh} onSessionChange={setSession} />}
           {tab === 'announcements' && <AnnouncementManagement session={session} refresh={refresh} onSessionChange={setSession} />}
           {tab === 'channels' && <GenerationManagement session={session} refresh={refresh} onSessionChange={setSession} />}

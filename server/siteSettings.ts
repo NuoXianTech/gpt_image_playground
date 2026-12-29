@@ -16,6 +16,10 @@ export function readUserGenerationLimit(db: DatabaseSync, userId: string) {
   return { generationConcurrency, effectiveConcurrency: generationConcurrency ?? readGenerationLimits(db).userGenerationConcurrency }
 }
 
+export function readImageRetentionHours(db: DatabaseSync) {
+  return Number(db.prepare("SELECT value FROM app_meta WHERE key = 'image_retention_hours'").get()?.value ?? 24)
+}
+
 export function readSiteSettings(db: DatabaseSync): SiteSettings {
   const row = db.prepare('SELECT * FROM site_settings WHERE id = 1').get()!
   const channels = readGenerationCatalog(db)
@@ -27,6 +31,7 @@ export function readSiteSettings(db: DatabaseSync): SiteSettings {
     requireEmailVerification: db.prepare("SELECT value FROM app_meta WHERE key = 'email_verification_required'").get()?.value === 'true',
     dailyCredits: readCreditSettings(db).dailyCredits,
     ...readGenerationLimits(db),
+    imageRetentionHours: readImageRetentionHours(db),
     preferredChannelId: channels.find((channel) => channel.id === preferred)?.id ?? '',
     availableConfigurations: channels.map((channel) => ({ id: channel.id, name: channel.name })),
     smtp: {

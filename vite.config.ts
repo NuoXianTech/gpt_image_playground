@@ -47,6 +47,7 @@ export default defineConfig(async ({ command, mode }) => {
     },
     server: {
       host: true,
+      fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/data/**', '**/*.sqlite*', '**/*.gip-image', '**/*.gip-thumb'] },
       proxy:
         devProxyConfig?.enabled
           ? {
