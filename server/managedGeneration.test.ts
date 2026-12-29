@@ -101,6 +101,18 @@ async function generate(body = input(), headers = auth) {
 function balance() { return db.prepare("SELECT balance FROM credit_balances WHERE user_id = 'user'").get()!.balance }
 
 describe('内置渠道生图与积分结算', () => {
+  it('单次请求的张数超过个人并发时不扣积分也不调用上游', async () => {
+    db.exec("INSERT INTO app_meta VALUES ('user_generation_concurrency:user', '2')")
+    const rejected = await post('generation/channels/channel/request', input({ n: 3 }))
+    expect(rejected.status).toBe(429)
+    expect(await rejected.json()).toEqual({ error: 'generation_user_concurrency_limit' })
+    expect(balance()).toBe(100)
+    expect(db.prepare('SELECT COUNT(*) AS total FROM generation_requests').get()!.total).toBe(0)
+    expect((await generate(input({ n: 2 }))).status).toBe(200)
+    expect(calls).toHaveLength(1)
+    expect(JSON.parse(calls[0].body).n).toBe(2)
+  })
+
   it.each([
     { total: 3, personal: 2, error: 'generation_user_concurrency_limit' },
     { total: 2, personal: 3, error: 'generation_concurrency_limit' },

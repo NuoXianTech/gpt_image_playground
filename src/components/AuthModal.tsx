@@ -23,8 +23,6 @@ function AuthForm({ mode }: { mode: 'login' | 'register' | 'recover' | 'verify' 
   const [email, setEmail] = useState(mode === 'verify' ? session?.user?.email ?? '' : '')
   const [password, setPassword] = useState('')
   const [code, setCode] = useState('')
-  const [notice, setNotice] = useState('')
-  const [done, setDone] = useState(false)
   const [cooldown, setCooldown] = useState(0)
   const [busy, setBusy] = useState(false)
   const canRegister = Boolean(site?.allowRegistration && !session?.bootstrapRequired)
@@ -44,14 +42,13 @@ function AuthForm({ mode }: { mode: 'login' | 'register' | 'recover' | 'verify' 
     if (busy || cooldown) return
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) { showToast(t('account.emailInvalid'), 'error'); return }
     setBusy(true)
-    setNotice('')
     try {
       await adminRequest(verify ? 'auth/email/send' : 'auth/email-code', {
         body: verify ? { language: getLanguage() } : { email, purpose: recover ? 'reset' : 'register', language: getLanguage() },
         ...(verify ? { csrfToken: session?.csrfToken ?? undefined } : {}),
       })
       setCooldown(60)
-      setNotice(t(recover ? 'account.recoverySent' : 'account.codeSent'))
+      showToast(t(recover ? 'account.recoverySent' : 'account.codeSent'), 'success')
     } catch (err) {
       showToast(adminErrorMessage(err), 'error')
     } finally {
@@ -74,11 +71,13 @@ function AuthForm({ mode }: { mode: 'login' | 'register' | 'recover' | 'verify' 
           body: verify ? { code } : { email, password, code },
           ...(verify ? { csrfToken: session?.csrfToken ?? undefined } : {}),
         })
-        if (recover) setSession(null)
-        setPassword('')
-        setCode('')
-        setDone(true)
-        setNotice(t(verify ? 'account.emailVerified' : 'account.passwordReset'))
+        if (recover) {
+          setSession(null)
+          openAuth('login')
+        } else {
+          closeAuth()
+        }
+        showToast(t(verify ? 'account.emailVerified' : 'account.passwordReset'), 'success')
       } else {
         setSession(await adminRequest<AccountSession>(register ? 'auth/register' : 'auth/login', { body: { email, password, ...(needsCode ? { code } : {}) } }))
       }
@@ -91,14 +90,10 @@ function AuthForm({ mode }: { mode: 'login' | 'register' | 'recover' | 'verify' 
 
   return (
     <AppModal title={t(title)} description={t(recover ? 'account.recoveryDescription' : needsCode ? 'account.verificationDescription' : session?.bootstrapRequired ? 'admin.bootstrapDescription' : 'account.description')} onClose={() => { useAppPage.setState({ pendingAdmin: false }); closeAuth() }} busy={busy}>
-      {done ? <div className="space-y-5">
-        <p role="status" className="text-sm text-tone-green">{notice}</p>
-        <Button variant="primary" className="w-full" onClick={() => recover ? openAuth('login') : closeAuth()}>{t(recover ? 'admin.login' : 'common.close')}</Button>
-      </div> :
       <form noValidate onSubmit={submit}>
         <fieldset disabled={busy} className="space-y-5">
           <label className="block text-sm text-fg-secondary">{t('admin.email')}
-            <input type="email" autoComplete="username" autoFocus={!verify} readOnly={verify} aria-required="true" maxLength={254} value={email} onChange={(event) => { setEmail(event.target.value); setCode(''); setNotice('') }} className={`${SETTING_INPUT_CLASS} mt-2`} />
+            <input type="email" autoComplete="username" autoFocus={!verify} readOnly={verify} aria-required="true" maxLength={254} value={email} onChange={(event) => { setEmail(event.target.value); setCode('') }} className={`${SETTING_INPUT_CLASS} mt-2`} />
           </label>
           {!verify && <label className="block text-sm text-fg-secondary">{t(recover ? 'account.newPassword' : 'admin.password')}
             <div className="mt-2">
@@ -111,7 +106,6 @@ function AuthForm({ mode }: { mode: 'login' | 'register' | 'recover' | 'verify' 
               <Button disabled={cooldown > 0} onClick={() => void sendCode()}>{cooldown ? t('account.resendCode', { seconds: cooldown }) : t('account.sendCode')}</Button>
             </div>
           </label>}
-          {notice && <p role="status" className="text-sm leading-relaxed text-tone-green">{notice}</p>}
           <Button type="submit" variant="primary" className="w-full">{t(busy ? 'account.submitting' : title)}</Button>
           {recover && <button type="button" onClick={() => openAuth('login')} className="w-full text-sm text-tone-blue hover:text-tone-blue-strong">{t('account.switchToLogin')}</button>}
           {!recover && !verify && (canRegister || (site?.emailEnabled && !session?.bootstrapRequired)) && <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-sm text-tone-blue">
@@ -119,7 +113,7 @@ function AuthForm({ mode }: { mode: 'login' | 'register' | 'recover' | 'verify' 
             {!register && site?.emailEnabled && !session?.bootstrapRequired && <button type="button" onClick={() => openAuth('recover')} className="hover:text-tone-blue-strong">{t('account.forgotPassword')}</button>}
           </div>}
         </fieldset>
-      </form>}
+      </form>
     </AppModal>
   )
 }

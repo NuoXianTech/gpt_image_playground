@@ -168,7 +168,9 @@ export async function submitTask(options: { allowFullMask?: boolean; useCurrentA
   }
   const inputImageUrls = input?.inputImageUrls ?? getInputImageUrls(orderedInputImages, state.imageSourceUrls)
   const requestSettings = createSettingsForApiProfile(normalizedSettings, activeProfile)
+  const generationConcurrency = activeProfile.serverChannelId ? useManagedGeneration.getState().generationConcurrency : undefined
   const prepared = input?.prepared ?? resolveImageSpec(requestSettings, activeProfile, state.params, {
+    generationConcurrency,
     inputImageCount: orderedInputImages.length, inputImageUrls, hasMask: Boolean(maskDraft), formatPolicy: 'draft',
   })
   if (prepared.error) {
@@ -278,7 +280,9 @@ export async function submitTask(options: { allowFullMask?: boolean; useCurrentA
     const limit = normalizedSettings.batchPromptMode === 'queue'
       ? 1
       : normalizedSettings.batchPromptConcurrencyLimited ? normalizedSettings.batchPromptConcurrency : batchPrompts.length
-    await runBatchPrompts(batchId, batchPrompts, limit, startTask)
+    const requestsPerPrompt = prepared.output.concurrent ? prepared.params.n : 1
+    const parallelPrompts = generationConcurrency ? Math.max(1, Math.floor(generationConcurrency / requestsPerPrompt)) : limit
+    await runBatchPrompts(batchId, batchPrompts, Math.min(limit, parallelPrompts), startTask)
   }
   return taskIds
 }
@@ -500,6 +504,7 @@ export async function retryTask(task: TaskRecord) {
   const activeProfile = getActiveApiProfile(settings)
   const inputImageUrls = source.inputImageIds.map((id, idx) => idx === 0 && source.markupImageId ? null : state.imageSourceUrls[id] ?? null)
   const prepared = resolveImageSpec(settings, activeProfile, { ...source.params, ...source.searchPreferences }, {
+    generationConcurrency: useManagedGeneration.getState().generationConcurrency,
     inputImageCount: source.inputImageIds.length, hasMask: Boolean(source.maskImageId), formatPolicy: 'retry', explicitParams: {},
     inputImageUrls,
   })
@@ -582,6 +587,7 @@ export async function reuseConfig(task: TaskRecord) {
   // 同时恢复参数和输入，让编辑任务始终按已恢复的参考图及遮罩计算。
   const requested = { ...task.params, ...task.searchPreferences }
   const restored = resolveImageSpec(paramsSettings, getActiveApiProfile(paramsSettings), requested, {
+    generationConcurrency: useManagedGeneration.getState().generationConcurrency,
     inputImageCount: inputImages.length, hasMask: Boolean(maskDraft), formatPolicy: 'draft',
   })
   useStore.setState((state) => {

@@ -27,7 +27,9 @@ beforeEach(() => {
   setLanguage('zh-CN')
   useAccount.setState({ session, ready: true })
   useManagedGeneration.setState({ userId: 'user', channels: [channel] })
-  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ data: [{ b64_json: 'aW1hZ2U=' }] }, { headers: { 'X-Generation-Id': 'request', 'X-Generation-State': 'completed' } })))
+  vi.stubGlobal('fetch', vi.fn(async (url) => url === '/api/account/generation'
+    ? Response.json({ generationConcurrency: 4 })
+    : Response.json({ data: [{ b64_json: 'aW1hZ2U=' }] }, { headers: { 'X-Generation-Id': 'request', 'X-Generation-State': 'completed' } })))
 })
 
 afterEach(() => {
@@ -258,11 +260,13 @@ it('会话初始化保留配置偏好，退出登录后移除后台配置并保�
     expect(useStore.getState().settings.profiles).toHaveLength(2)
     vi.mocked(fetch).mockResolvedValueOnce(Response.json([channel]))
     await act(async () => useAccount.setState({ ready: true, session }))
+    expect(useManagedGeneration.getState().generationConcurrency).toBe(4)
     expect(useStore.getState().settings.profiles[0].showInModelList).toBe(false)
     expect(useStore.getState().settings.activeProfileId).toBe('managed:user:channel')
     await act(async () => useAccount.getState().setSession(null))
     expect(useStore.getState().settings.profiles).toEqual([personal])
     expect(useManagedGeneration.getState().channels).toEqual([])
+    expect(useManagedGeneration.getState().generationConcurrency).toBeUndefined()
     vi.mocked(fetch).mockResolvedValueOnce(Response.json([channel]))
     await act(async () => useAccount.setState({ ready: true, session }))
     expect(useStore.getState().settings.activeProfileId).toBe('managed:user:channel')

@@ -188,8 +188,9 @@ export default function InputBar() {
   const batchRunning = Boolean(batchProgress)
   const hasMask = Boolean(maskDraft)
   const imageSpec = useMemo(() => resolveImageSpec(effectiveSettings, activeProfile, params, {
+    generationConcurrency: managed.generationConcurrency,
     inputImageCount: inputImages.length, inputImageUrls: appMode === 'gallery' ? getInputImageUrls(inputImages, imageSourceUrls) : undefined, hasMask, agent: appMode === 'agent', formatPolicy: 'draft',
-  }), [effectiveSettings, activeProfile, params, inputImages, imageSourceUrls, hasMask, appMode])
+  }), [effectiveSettings, activeProfile, params, inputImages, imageSourceUrls, hasMask, appMode, managed.generationConcurrency])
   const unsupportedModelReason = useMemo(() => {
     if (appMode !== 'agent') return null
     const textProfile = getAgentTextApiProfile(settings)

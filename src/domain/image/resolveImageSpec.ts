@@ -41,6 +41,7 @@ export function getInputImageProfile(state: {
 }
 
 export interface ImageParameterContext {
+  generationConcurrency?: number
   hasInputImages?: boolean
   inputImageCount?: number
   inputImageUrls?: (string | null)[]
@@ -268,6 +269,7 @@ function getImageDetailChoices(qualityOptions: readonly TaskParams['quality'][] 
 }
 
 function getModeOptions(profile: ApiProfile, provider: CustomProviderDefinition | null, params: TaskParams, edit: boolean, context: ImageParameterContext = {}) {
+  const personalLimit = profile.serverChannelId ? context.generationConcurrency : undefined
   const request = getCustomRequestCapabilities(provider, profile, edit, getImageModelFamily(profile))
   const model = getImageModelRules(profile, request, edit, context.agent, !context.agent && params.transparent_output)
   const { spec, rules, sizePolicy, modelOptions, ratios, resolutions } = model
@@ -372,7 +374,8 @@ function getModeOptions(profile: ApiProfile, provider: CustomProviderDefinition 
       const levels = thinkingReason ? [] : IMAGE_THINKING_LEVELS.filter((level) => level !== 'auto' && !valueReason('thinking_level', level))
       const thinking = { levels, reason: thinkingReason }
       const thinkingLevel = levels.find((level) => level === input.thinking_level) ?? (valueReason('thinking_level', 'auto') ? levels[0] : undefined)
-      const count = context.agent ? 1 : Math.min(OUTPUT_IMAGE_COUNT_RANGE.max, capability.maxOutputImages ?? OUTPUT_IMAGE_COUNT_RANGE.max, Math.max(OUTPUT_IMAGE_COUNT_RANGE.min, Math.trunc(input.n) || DEFAULT_PARAMS.n))
+      const limit = Math.min(OUTPUT_IMAGE_COUNT_RANGE.max, capability.maxOutputImages ?? Infinity, personalLimit ?? Infinity)
+      const count = context.agent ? 1 : Math.min(limit, Math.max(OUTPUT_IMAGE_COUNT_RANGE.min, Math.trunc(input.n) || DEFAULT_PARAMS.n))
       const selectedTransparent = selectedBackground ? selectedBackground === 'transparent' : transparent
       function searchValue(key: 'google_search' | 'image_search') {
         const preferred = draft[key]
@@ -389,7 +392,7 @@ function getModeOptions(profile: ApiProfile, provider: CustomProviderDefinition 
         transparent_output: selectedTransparent && !transparentReason, thinking_level: thinkingLevel,
       }, dimensions, disabledReason)
       return {
-        dimensions, capability, choices, searchValues, disabledReason, valueReason, count, canSplit,
+        dimensions, capability, choices, searchValues, disabledReason, valueReason, count, limit, canSplit,
         background: selectedBackground, backgroundOptions, requestBackground, transparent: selectedTransparent,
         transparentReason, thinking, thinkingLevel, next,
       }
@@ -409,7 +412,7 @@ function getModeOptions(profile: ApiProfile, provider: CustomProviderDefinition 
     return {
       ...final.dimensions, ratioError, resolutionError, dimensionError: ratioError ?? resolutionError,
       requestData: facts, capability: final.capability, choices: final.choices, searchValues: final.searchValues,
-      disabledReason: final.disabledReason, valueReason: final.valueReason, count: final.count, canSplit: final.canSplit,
+      disabledReason: final.disabledReason, valueReason: final.valueReason, count: final.count, limit: final.limit, canSplit: final.canSplit,
       requestedBackground: background, requestedTransparent: transparent,
       background: final.background, backgroundOptions: final.backgroundOptions, requestBackground: final.requestBackground,
       transparent: final.transparent, transparentReason: final.transparentReason,
@@ -507,14 +510,13 @@ export function getImageOutputOptions(settings: AppSettings, profile: ApiProfile
   const current = effectiveParams === params ? mode : getModeOptions(profile, provider, effectiveParams, hasInputImages, context)
   const editMode = hasInputImages ? current : effectiveParams === params ? editing : getModeOptions(profile, provider, effectiveParams, true, context)
   const editSupport = resolveEditSupport(editMode, format)
-  const { range, maxOutputImages } = current.capability
+  const { range } = current.capability
   const disabledReason = current.disabledReason
   const {
     choices, valueReason, background: selectedBackground, backgroundOptions, requestBackground, transparentReason,
     thinking, thinkingLevel,
   } = current
   const compressionReason = disabledReason('output_compression')
-  const limit = Math.min(OUTPUT_IMAGE_COUNT_RANGE.max, maxOutputImages ?? OUTPUT_IMAGE_COUNT_RANGE.max)
   const search = { googleSearch: disabledReason('google_search'), imageSearch: disabledReason('image_search') }
   const watermarkReason = disabledReason('watermark')
   const urlError = context.inputImageUrls && request?.inputUrlError(context.inputImageUrls)
@@ -532,7 +534,7 @@ export function getImageOutputOptions(settings: AppSettings, profile: ApiProfile
     sizeError: (next: Partial<TaskParams>) => current.resolveSizeSelection(next).error, formatLockReason: current.formatLockReason,
     ...editSupport, choices, parameterError, urlError, format, formatError, formatOptions, referencesUnsupported,
     background: selectedBackground, backgroundOptions, requestBackground, transparent: current.transparent,
-    transparentReason, compressionReason, watermarkReason, count: current.count, limit,
+    transparentReason, compressionReason, watermarkReason, count: current.count, limit: current.limit,
     valueReason, disabledReason, range, requestData: current.requestData,
     capabilityError: current.capability.validate(), searchValues: current.searchValues, search, thinking, thinkingLevel,
     paramSupport: {

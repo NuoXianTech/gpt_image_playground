@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_PARAMS, type GenerationChannel, type TaskRecord } from '../types'
 import { submitTask, useStore } from '../store'
 import { dismissAllTooltips } from '../lib/tooltipDismiss'
-import { createDefaultOpenAIProfile } from '../providers/profileConfig'
+import { createDefaultOpenAIProfile, DEFAULT_IMAGES_MODEL } from '../providers/profileConfig'
 import { DEFAULT_SETTINGS, normalizeSettings } from '../store/settingsSchema'
 import { getImageModelFields } from '../domain/image'
 import InputBar from './InputBar'
@@ -90,7 +90,7 @@ describe('参考图超限提示', () => {
     onTestFinished(() => { useAccount.setState(account, true); useManagedGeneration.setState(managed, true) })
     const channels: GenerationChannel[] = ['first', 'second'].map((id) => ({ id, name: `内置 ${id}`, provider: 'new-api', settings: { timeout: 600, apiMode: 'images', codexCli: false, transparentBackgroundMethod: 'api' },
       models: [{ id, channelId: id, modelId: id === 'first' ? 'gpt-image-2.6-sunburst' : 'gpt-image-2.5', name: `官方 ${id}`, creditsPerImage: 7, enabled: true }] }))
-    vi.stubGlobal('fetch', vi.fn(async () => Response.json(channels)))
+    vi.stubGlobal('fetch', vi.fn(async (url) => Response.json(url === '/api/account/generation' ? { generationConcurrency: 4 } : channels)))
     await act(async () => {
       useAccount.setState({ ready: true, session: { user: { id: 'member', email: 'member@example.com', name: '用户', role: 'user', status: 'active', createdAt: 1 }, csrfToken: 'csrf', bootstrapRequired: false } })
       useStore.getState().setSettings({ profiles: [profile, { ...profile, id: 'personal', name: '个人配置', model: 'personal-model', showInModelList: true }, { ...profile, id: 'hidden', name: '隐藏配置', model: 'hidden-model' }] })
@@ -206,6 +206,42 @@ describe('参考图超限提示', () => {
     expect(useStore.getState().params).toMatchObject({ output_format: 'png', n: 1 })
     expect(button.getAttribute('aria-disabled')).toBe('false')
     expect(container.querySelectorAll('.grayscale')).toHaveLength(0)
+  })
+
+  it('站点出图数量随个人并发收窄，切到个人配置后可使用模型原上限', async ({ onTestFinished }) => {
+    const account = useAccount.getState()
+    const managed = useManagedGeneration.getState()
+    onTestFinished(() => { useAccount.setState(account, true); useManagedGeneration.setState(managed, true) })
+    const channel: GenerationChannel = {
+      id: 'site', name: '站点', provider: 'openai',
+      settings: { timeout: 600, apiMode: 'images', codexCli: false, transparentBackgroundMethod: 'api' },
+      models: [{ id: 'model', channelId: 'site', modelId: DEFAULT_IMAGES_MODEL, name: 'GPT Image', creditsPerImage: 2, enabled: true }],
+    }
+    let generationConcurrency = 3
+    vi.stubGlobal('fetch', vi.fn(async (url) => Response.json(url === '/api/account/generation' ? { generationConcurrency } : [channel])))
+    const personal = createDefaultOpenAIProfile({ id: 'personal', model: DEFAULT_IMAGES_MODEL })
+    await act(async () => {
+      useStore.setState({ settings: normalizeSettings({ profiles: [personal], activeProfileId: personal.id }), inputImages: [], params: { ...DEFAULT_PARAMS, n: 6 } })
+      useAccount.setState({ ready: true, session: { user: { id: 'member', email: 'member@example.com', name: '用户', role: 'user', status: 'active', createdAt: 1 }, csrfToken: 'csrf', bootstrapRequired: false } })
+    })
+    const input = container.querySelector<HTMLInputElement>('label input[type="number"]')!
+    expect(input.max).toBe('3')
+    expect(input.value).toBe('3')
+    expect(useStore.getState().params.n).toBe(3)
+    act(() => {
+      input.focus()
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '4')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    expect(getTip()?.textContent).toContain('最大请求数量为 3')
+    act(() => input.blur())
+    expect(input.value).toBe('3')
+    generationConcurrency = 1
+    await act(async () => { window.dispatchEvent(new Event('focus')) })
+    expect(input.max).toBe('1')
+    expect(useStore.getState().params.n).toBe(1)
+    act(() => useStore.getState().setSettings({ activeProfileId: personal.id }))
+    expect(Number(input.max)).toBeGreaterThan(3)
   })
 
   it('自定义模型切换后更新数量上限，越界时提示并在失焦恢复已保存值', () => {

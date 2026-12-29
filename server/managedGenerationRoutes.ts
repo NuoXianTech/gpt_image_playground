@@ -81,7 +81,7 @@ export function registerManagedGenerationRoutes(app: Express, opts: { db: Databa
       const userLimit = readUserGenerationLimit(db, userId).effectiveConcurrency
       // 异步等待和结果待核对仍可能占用上游资源，完成结算后才释放名额。
       const pending = db.prepare("SELECT COUNT(*) AS total, COUNT(CASE WHEN user_id = ? THEN 1 END) AS personal FROM generation_requests WHERE state IN ('processing', 'queued', 'unconfirmed')").get(userId)!
-      if (Number(pending.personal) >= userLimit) return 'generation_user_concurrency_limit'
+      if (valid.requested > userLimit || Number(pending.personal) >= userLimit) return 'generation_user_concurrency_limit'
       if (Number(pending.total) >= limits.generationConcurrency) return 'generation_concurrency_limit'
       const charged = valid.requested * valid.model.creditsPerImage
       if (charged) {

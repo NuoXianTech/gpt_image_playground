@@ -14,6 +14,7 @@ import { getManagedRequestContext, ManagedGenerationPendingError } from './manag
 export const useManagedGeneration = create<{
   userId: string | null
   channels: GenerationChannel[]
+  generationConcurrency?: number
   revision: number
 }>()(() => ({ userId: null, channels: [], revision: 0 }))
 
@@ -50,9 +51,12 @@ export async function fetchServerChannels(signal: AbortSignal) {
     useAccount.getState().openAuth('login')
     throw new Error(adminErrorMessage(new AdminApiError('unauthorized', 401)))
   }
-  const channels = await adminRequest<GenerationChannel[]>('generation/channels', { signal })
+  const [channels, limits] = await Promise.all([
+    adminRequest<GenerationChannel[]>('generation/channels', { signal }),
+    adminRequest<{ generationConcurrency: number }>('account/generation', { signal }),
+  ])
   if (!signal.aborted && userId === useAccount.getState().session?.user?.id) {
-    useManagedGeneration.setState({ userId, channels })
+    useManagedGeneration.setState({ userId, channels, generationConcurrency: limits.generationConcurrency })
     const settings = useStore.getState().settings
     const next = mergeManagedProfiles(settings, channels, userId)
     if (JSON.stringify(next) !== JSON.stringify(settings)) useStore.getState().setSettings(next)
@@ -65,11 +69,12 @@ export function useManagedCatalog(enabled = true) {
   const ready = useAccount((s) => s.ready)
   const userId = session?.user?.id
   const channels = useManagedGeneration((s) => s.channels)
+  const generationConcurrency = useManagedGeneration((s) => s.generationConcurrency)
   const owner = useManagedGeneration((s) => s.userId)
   const [loading, setLoading] = useState(false)
   useEffect(() => {
     if (!enabled || !ready) return
-    if (useManagedGeneration.getState().userId !== (userId ?? null)) useManagedGeneration.setState({ userId: userId ?? null, channels: [] })
+    if (useManagedGeneration.getState().userId !== (userId ?? null)) useManagedGeneration.setState({ userId: userId ?? null, channels: [], generationConcurrency: undefined })
     const settings = useStore.getState().settings
     const profiles = settings.profiles.filter((profile) => !profile.serverChannelId || Boolean(userId && profile.id.startsWith(`managed:${userId}:`)))
     if (profiles.length !== settings.profiles.length) useStore.getState().setSettings(normalizeSettings({ ...settings, profiles }))
@@ -87,7 +92,8 @@ export function useManagedCatalog(enabled = true) {
     window.addEventListener('focus', load)
     return () => { controller.abort(); window.removeEventListener('focus', load) }
   }, [userId, enabled, ready])
-  return { channels: userId && owner === userId ? channels : [], loading }
+  const current = userId && owner === userId
+  return { channels: current ? channels : [], generationConcurrency: current ? generationConcurrency : undefined, loading }
 }
 
 export function resolveServerProfile(profile: ApiProfile, recoverOnly = false): ApiProfile {

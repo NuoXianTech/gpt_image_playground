@@ -8,6 +8,7 @@ import { getSelectedImageMentionLabel } from '../lib/promptImageMentions'
 import { ALL_FAVORITES_COLLECTION_ID } from '../lib/favoriteState'
 import { getTaskOutputSlots } from '../lib/taskState'
 import { setLanguage } from '../lib/i18n'
+import { useManagedGeneration } from '../lib/managedGeneration'
 
 vi.mock('../lib/db', async () => (await import('../test/storeTestHarness')).dbMock)
 vi.mock('../providers/registry', async (importOriginal) => ({
@@ -107,6 +108,26 @@ describe('task retry', () => {
     await retryTask(failed)
     expect(useStore.getState().tasks[0]).toMatchObject({ favoriteCollectionIds: [collectionB.id], isFavorite: true })
     await vi.waitFor(() => expect(useStore.getState().tasks[0].status).not.toBe('running'))
+  })
+
+  it('站点批量生成按每条提示词拆分的请求数分配个人并发', async ({ onTestFinished }) => {
+    const managed = useManagedGeneration.getState()
+    onTestFinished(() => useManagedGeneration.setState(managed, true))
+    useManagedGeneration.setState({ generationConcurrency: 3 })
+    const profile = createDefaultOpenAIProfile({ id: 'site', serverChannelId: 'site', model: DEFAULT_IMAGES_MODEL, streamImages: true })
+    useStore.setState({
+      settings: normalizeSettings({ profiles: [profile], activeProfileId: profile.id, showBatchPrompt: true, batchPromptEnabled: true, batchPromptMode: 'concurrent', batchPromptConcurrencyLimited: false }),
+      appMode: 'gallery', prompt: 'first\n\n\nsecond', inputImages: [], params: { ...DEFAULT_PARAMS, n: 2 },
+    })
+    const first = deferred<Awaited<ReturnType<typeof callImageApi>>>()
+    vi.mocked(callImageApi).mockImplementationOnce(() => first.promise).mockResolvedValue({ images: [] })
+    const batch = submitTask()
+    expect(useStore.getState().showToast).not.toHaveBeenCalledWith(expect.anything(), 'error')
+    await vi.waitFor(() => expect(callImageApi).toHaveBeenCalled())
+    expect(useStore.getState().batchProgress?.started).toBe(1)
+    first.resolve({ images: [] })
+    await batch
+    expect(vi.mocked(callImageApi).mock.calls.map(([opts]) => opts.params.n)).toEqual([2, 2])
   })
 
   it('uses the default collection when the active one is deleted before a queued task starts', async () => {
