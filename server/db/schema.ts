@@ -84,6 +84,15 @@ export const GENERATION_SCHEMA = `
     expires_at INTEGER NOT NULL
   );
   CREATE INDEX IF NOT EXISTS generation_requests_state ON generation_requests(state, created_at);
+  CREATE TABLE IF NOT EXISTS generation_submissions (
+    request_id TEXT PRIMARY KEY REFERENCES generation_requests(id) ON DELETE CASCADE,
+    audit_id INTEGER NOT NULL REFERENCES audit_logs(id) ON DELETE CASCADE
+  ) WITHOUT ROWID;
+  CREATE TABLE IF NOT EXISTS generation_results (
+    request_id TEXT PRIMARY KEY REFERENCES generation_requests(id) ON DELETE CASCADE,
+    image_count INTEGER NOT NULL CHECK (image_count > 0),
+    duration_ms INTEGER NOT NULL CHECK (duration_ms >= 0)
+  ) WITHOUT ROWID;
   CREATE TABLE IF NOT EXISTS generation_images (
     id TEXT PRIMARY KEY,
     request_id TEXT NOT NULL REFERENCES generation_requests(id) ON DELETE CASCADE,

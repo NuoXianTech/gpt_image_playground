@@ -6,6 +6,8 @@ import type { AccountUser, AuditEntry } from './types.ts'
 import { hashPassword, hashToken, normalizeEmail, verifyPassword } from './auth.ts'
 import { inTransaction } from './database.ts'
 import { auditQueries, writeAudit } from './db/audit.ts'
+import { creditQueries } from './db/credits.ts'
+import { generationQueries } from './db/generation.ts'
 import { authQueries, allowAttempts } from './db/auth.ts'
 import { settingsQueries } from './db/settings.ts'
 import { userQueries, listUsers } from './db/users.ts'
@@ -236,10 +238,33 @@ export function createApp(opts: { db: DatabaseSync; origin: string; trustedProxi
   registerAnnouncementRoutes(app, { db, requireCsrf })
   registerGenerationRoutes(app, { db, requireCsrf, secretKey })
   registerCreditRoutes(app, { db, requireAuth, requireCsrf })
-  app.get('/api/admin/overview', (_req, res) => {
-    const counts = userQueries(db).stats.get()
-    const logs = auditQueries(db).count.get()!
-    res.json({ ...counts, logs: logs.total })
+  app.get('/api/admin/overview', (req, res) => {
+    const range = req.query.range ?? '24h'
+    if (range !== '24h' && range !== '7d' && range !== '30d') {
+      res.status(400).json({ error: 'invalid_input' })
+      return
+    }
+    const now = Date.now()
+    const hour = 60 * 60 * 1000
+    const day = 24 * hour
+    // 含当前小时，按天统计时与签到的北京时间零点对齐。
+    const nextHour = (Math.floor(now / hour) + 1) * hour
+    const end = range === '24h' ? nextHour : (Math.floor((now + 8 * hour) / day) + 1) * day - 8 * hour
+    const step = range === '24h' ? hour : day
+    const periods = range === '24h' ? 24 : range === '7d' ? 7 : 30
+    const start = end - periods * step
+    const generation = generationQueries(db)
+    const credits = creditQueries(db)
+    res.json({
+      registeredUsers: userQueries(db).count.get()!.total,
+      totalImages: generation.imageTotal.get()!.total,
+      ...generation.lastDay.get(nextHour - day, nextHour),
+      range,
+      trend: generation.trend.all(start, step, periods),
+      checkins: credits.topCheckins.all(start, end),
+      generations: generation.topGenerators.all(start, end),
+      balances: credits.topBalances.all(),
+    })
   })
 
   for (const name of ['users', 'logs'] as const) {

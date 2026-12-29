@@ -50,7 +50,7 @@ export function registerCreditRoutes(app: Express, opts: { db: DatabaseSync; req
       if (!account.dailyCredits) return 'checkin_disabled'
       const err = changeCredits(db, { userId: user.id, amount: account.dailyCredits, kind: 'checkin', reason: '', actorId: user.id, requestId: `checkin:${user.id}:${account.today}`, now, checkinDate: account.today })
       if (err) return err
-      writeAudit(db, user.id, 'credit.checkin', req.ip ?? 'unknown', now, `${account.today} +${account.dailyCredits}`)
+      writeAudit(db, user.id, 'credit.checkin', req.ip ?? 'unknown', now, String(account.dailyCredits))
       return readCreditAccount(db, user.id, now)
     })
     if (typeof result === 'string') { res.status(result === 'checkin_disabled' ? 403 : 409).json({ error: result }); return }
@@ -79,7 +79,7 @@ export function registerCreditRoutes(app: Express, opts: { db: DatabaseSync; req
       const now = Date.now()
       const err = changeCredits(db, { userId, amount: body.amount, kind: 'adjustment', reason: body.reason.trim(), actorId, requestId: body.requestId, now })
       if (err) return err
-      writeAudit(db, actorId, 'credit.adjustment', req.ip ?? 'unknown', now, `${user.email} ${body.amount > 0 ? '+' : ''}${body.amount} · ${body.reason.trim()}`)
+      writeAudit(db, actorId, 'credit.adjustment', req.ip ?? 'unknown', now, String(user.email))
       return readCreditAccount(db, userId, now)
     })
     if (typeof result === 'string') { res.status(result === 'not_found' ? 404 : 409).json({ error: result }); return }

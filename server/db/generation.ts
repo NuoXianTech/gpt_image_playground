@@ -1,6 +1,43 @@
 import { defineQueries } from './queries.ts'
 
 export const generationQueries = defineQueries((db) => ({
+  recordResult: db.prepare('INSERT INTO generation_results (request_id, image_count, duration_ms) VALUES (?, ?, ?)'),
+  // 按实际交付张数统计，缺少结果记录时只采用可核实的结算或存图数量。
+  imageTotal: db.prepare(`
+    SELECT COALESCE(SUM(COALESCE(result.image_count, r.charged / NULLIF(r.price, 0),
+      (SELECT COUNT(*) FROM generation_images WHERE request_id = r.id))), 0) AS total
+    FROM generation_requests r LEFT JOIN generation_results result ON result.request_id = r.id
+    WHERE r.state = 'completed'
+  `),
+  lastDay: db.prepare(`
+    SELECT AVG(r.state = 'completed') AS successRate,
+      AVG(CASE WHEN r.state = 'completed' THEN COALESCE(result.duration_ms,
+        (SELECT MIN(created_at) - r.created_at FROM generation_images WHERE request_id = r.id)) END) AS averageDurationMs
+    FROM generation_requests r LEFT JOIN generation_results result ON result.request_id = r.id
+    WHERE r.state IN ('completed', 'failed') AND r.created_at >= ? AND r.created_at < ?
+  `),
+  // 时间段左闭右开，空时段也返回零，趋势与排行共用同一组边界。
+  trend: db.prepare(`
+    WITH RECURSIVE periods(start, step) AS (
+      SELECT ?, ?
+      UNION ALL SELECT start + step, step FROM periods LIMIT ?
+    )
+    SELECT start,
+      (SELECT COUNT(*) FROM generation_requests
+       WHERE state = 'completed' AND created_at >= start AND created_at < start + step) AS completed,
+      (SELECT COUNT(*) FROM generation_requests
+       WHERE state = 'failed' AND created_at >= start AND created_at < start + step) AS failed
+    FROM periods ORDER BY start
+  `),
+  topGenerators: db.prepare(`
+    SELECT u.name, u.email, ranked.value
+    FROM (
+      SELECT user_id, COUNT(*) AS value FROM generation_requests
+      WHERE state = 'completed' AND created_at >= ? AND created_at < ?
+      GROUP BY user_id ORDER BY value DESC, user_id LIMIT 10
+    ) ranked JOIN users u ON u.id = ranked.user_id
+    ORDER BY ranked.value DESC, ranked.user_id
+  `),
   pendingCounts: db.prepare(`
     SELECT COUNT(*) AS total, COUNT(CASE WHEN user_id = ? THEN 1 END) AS personal
     FROM generation_requests
@@ -40,8 +77,8 @@ export const generationQueries = defineQueries((db) => ({
     UPDATE generation_requests
     SET state = 'unconfirmed', response_status = 409, response_type = 'application/json', response_body = ?
     WHERE id = ? AND state IN ('processing', 'queued')
+    RETURNING user_id, json_extract(channel, '$.name') AS name
   `),
-  chargeOwner: db.prepare('SELECT user_id, charged FROM generation_requests WHERE id = ?'),
   requeueJobs: db.prepare("UPDATE generation_requests SET state = 'queued' WHERE state = 'processing' AND job_id IS NOT NULL"),
   queueJob: db.prepare(`
     UPDATE generation_requests

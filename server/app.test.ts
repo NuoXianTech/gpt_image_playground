@@ -297,6 +297,84 @@ describe('管理后台身份与权限', () => {
     }
   })
 
+  it('概览按北京时间整点和零点划分请求，跨月补齐空时段', async () => {
+    const result = await login()
+    const now = Date.parse('2027-01-01T00:10:00+08:00')
+    const insert = db.prepare(`INSERT INTO generation_requests
+      (id, user_id, channel_id, channel, model, fingerprint, requested, price, charged, state, created_at, expires_at)
+      VALUES (?, 'admin-1', 'test', '{}', '{}', 'test', 3, 1, 3, ?, ?, ?)`)
+    for (const [idx, [state, time]] of [
+      ['completed', '2026-12-02T23:59:59'], ['failed', '2026-12-03T00:00:00'],
+      ['completed', '2026-12-31T23:59:59'], ['completed', '2027-01-01T00:00:00'],
+      ['failed', '2027-01-01T00:01:00'], ['unconfirmed', '2027-01-01T00:02:00'],
+    ].entries()) insert.run(String(idx), state, Date.parse(time + '+08:00'), now)
+    db.exec(`INSERT INTO generation_results VALUES ('2', 2, 12000), ('3', 1, 5000)`)
+    const firstHour = Date.parse('2026-12-31T01:00:00+08:00')
+    insert.run('hourly-start', 'failed', firstHour, now)
+    insert.run('hourly-excluded', 'failed', firstHour - 1, now)
+    insert.run('week-old', 'completed', Date.parse('2026-12-25T23:59:59+08:00'), now)
+    for (const day of ['2026-12-02', '2026-12-25', '2026-12-26', '2027-01-01']) {
+      db.prepare(`INSERT INTO credit_entries (user_id, amount, balance_after, kind, reason, request_id, checkin_date, created_at)
+        VALUES ('admin-1', 1, 1, 'checkin', '', ?, ?, ?)`).run(day, day, Date.parse(day + 'T00:00:00+08:00'))
+    }
+    db.prepare("INSERT INTO credit_balances VALUES ('admin-1', 20)").run()
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now)
+    try {
+      db.prepare('UPDATE sessions SET expires_at = ?').run(now + 60_000)
+      const get = (range: string) => fetch(`${base}/api/admin/overview?range=${range}`, { headers: { Cookie: result.cookie } })
+      expect((await get('365d')).status).toBe(400)
+      const hourly = await (await get('24h')).json()
+      const admin = { name: 'Admin', email: 'admin@example.com' }
+      expect(hourly).toMatchObject({ registeredUsers: 1, totalImages: 9, successRate: 0.5, averageDurationMs: 8500 })
+      expect(hourly.trend).toHaveLength(24)
+      expect(hourly.trend[0]).toEqual({ start: firstHour, completed: 0, failed: 1 })
+      expect(hourly.trend.slice(-2)).toEqual([
+        { start: Date.parse('2026-12-31T23:00:00+08:00'), completed: 1, failed: 0 },
+        { start: Date.parse('2027-01-01T00:00:00+08:00'), completed: 1, failed: 1 },
+      ])
+      expect(hourly.checkins).toEqual([{ ...admin, value: 1 }])
+      expect(hourly.generations).toEqual([{ ...admin, value: 2 }])
+      const week = await (await get('7d')).json()
+      expect(week.trend).toHaveLength(7)
+      expect(week.checkins).toEqual([{ ...admin, value: 2 }])
+      expect(week.generations).toEqual([{ ...admin, value: 2 }])
+      const month = await (await get('30d')).json()
+      expect(month).toMatchObject({ registeredUsers: 1, totalImages: 9, successRate: 0.5, averageDurationMs: 8500 })
+      expect(month.checkins).toEqual([{ ...admin, value: 3 }])
+      expect(month.generations).toEqual([{ ...admin, value: 3 }])
+      expect(month.balances).toEqual([{ ...admin, value: 20 }])
+      expect(month.trend).toHaveLength(30)
+      expect(month.trend[0]).toEqual({ start: Date.parse('2026-12-03T00:00:00+08:00'), completed: 0, failed: 1 })
+      expect(month.trend.slice(-3)).toEqual([
+        { start: Date.parse('2026-12-30T00:00:00+08:00'), completed: 0, failed: 0 },
+        { start: Date.parse('2026-12-31T00:00:00+08:00'), completed: 1, failed: 2 },
+        { start: Date.parse('2027-01-01T00:00:00+08:00'), completed: 1, failed: 1 },
+      ])
+    } finally {
+      clock.mockRestore()
+    }
+  })
+
+  it('概览的签到、生图和积分排行各保留前十名', async () => {
+    const result = await login()
+    const now = Date.now() - 1000
+    for (let i = 1; i <= 12; i++) {
+      const id = `user-${i}`
+      db.prepare('INSERT INTO users VALUES (?, ?, ?, ?, ?, ?, ?)').run(id, id + '@example.com', id, passwordHash, 'user', 'active', now)
+      db.prepare('INSERT INTO credit_balances VALUES (?, ?)').run(id, i)
+      db.prepare(`INSERT INTO credit_entries (user_id, amount, balance_after, kind, reason, request_id, checkin_date, created_at)
+        VALUES (?, 1, 1, 'checkin', '', ?, date(? / 1000, 'unixepoch', '+8 hours'), ?)`).run(id, id, now, now)
+      db.prepare(`INSERT INTO generation_requests
+        (id, user_id, channel_id, channel, model, fingerprint, requested, price, charged, state, created_at, expires_at)
+        VALUES (?, ?, 'test', '{}', '{}', 'test', 1, 1, 1, 'completed', ?, ?)`).run(id, id, now, now)
+    }
+    const res = await fetch(`${base}/api/admin/overview`, { headers: { Cookie: result.cookie } })
+    const stats = await res.json()
+    expect(stats.checkins).toHaveLength(10)
+    expect(stats.generations).toHaveLength(10)
+    expect(stats.balances.map((row: { value: number }) => row.value)).toEqual([12, 11, 10, 9, 8, 7, 6, 5, 4, 3])
+  })
+
   it('会话过期、用户停用和角色变化立即影响权限', async () => {
     const result = await login()
     const get = () => fetch(`${base}/api/admin/overview`, { headers: { Cookie: result.cookie } })
@@ -337,7 +415,10 @@ describe('管理后台身份与权限', () => {
     }
     const headers = { Cookie: result.cookie }
     const overview = await fetch(`${base}/api/admin/overview`, { headers })
-    expect(await overview.json()).toEqual({ users: 23, activeUsers: 23, admins: 1, logs: 1 })
+    const stats = await overview.json()
+    expect(stats).toMatchObject({ registeredUsers: 23, totalImages: 0, successRate: null, averageDurationMs: null })
+    expect(stats.trend).toHaveLength(24)
+    expect(stats.trend.every((day: { completed: number; failed: number }) => !day.completed && !day.failed)).toBe(true)
     const users = await fetch(`${base}/api/admin/users?page=2`, { headers })
     const data = await users.json() as { items: unknown[]; total: number; page: number }
     expect(data.items).toHaveLength(3)

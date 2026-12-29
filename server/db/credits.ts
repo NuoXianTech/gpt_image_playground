@@ -7,6 +7,20 @@ const ADMIN_ENTRIES = `SELECT ${ENTRY_COLUMNS}, u.email AS userEmail, a.email AS
 const ENTRY_ORDER = 'ORDER BY e.id DESC LIMIT ? OFFSET ?'
 
 export const creditQueries = defineQueries((db) => ({
+  topCheckins: db.prepare(`
+    SELECT u.name, u.email, ranked.value
+    FROM (
+      SELECT user_id, COUNT(*) AS value FROM credit_entries
+      WHERE checkin_date IS NOT NULL AND created_at >= ? AND created_at < ?
+      GROUP BY user_id ORDER BY value DESC, user_id LIMIT 10
+    ) ranked JOIN users u ON u.id = ranked.user_id
+    ORDER BY ranked.value DESC, ranked.user_id
+  `),
+  topBalances: db.prepare(`
+    SELECT u.name, u.email, b.balance AS value
+    FROM credit_balances b JOIN users u ON u.id = b.user_id
+    WHERE b.balance > 0 ORDER BY b.balance DESC, b.user_id LIMIT 10
+  `),
   balance: db.prepare('SELECT balance FROM credit_balances WHERE user_id = ?'),
   checkedIn: db.prepare('SELECT 1 FROM credit_entries WHERE user_id = ? AND checkin_date = ?'),
   setBalance: db.prepare(`

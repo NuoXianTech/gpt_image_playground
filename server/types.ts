@@ -15,17 +15,24 @@ export type AccountSession = {
 
 export type AdminUser = AccountUser & { generationConcurrency: number | null }
 
+type RankedUser = { name: string; email: string; value: number }
+
 export type AdminOverview = {
-  users: number
-  activeUsers: number
-  admins: number
-  logs: number
+  registeredUsers: number
+  totalImages: number
+  successRate: number | null
+  averageDurationMs: number | null
+  range: '24h' | '7d' | '30d'
+  trend: { start: number; completed: number; failed: number }[]
+  checkins: RankedUser[]
+  generations: RankedUser[]
+  balances: RankedUser[]
 }
 
 export type AuditEntry = {
   id: number
   actorEmail: string | null
-  action: 'admin.create' | 'auth.login' | 'auth.login_failed' | 'auth.logout' | 'auth.register' | 'auth.email_verified' | 'auth.password_reset' | 'mail.code_sent' | 'mail.test' | 'mail.failed' | 'user.update' | 'user.password_reset' | 'site.update' | 'announcement.create' | 'announcement.update' | 'announcement.delete' | 'model.create' | 'model.update' | 'model.delete' | 'channel.create' | 'channel.update' | 'channel.delete' | 'credit.checkin' | 'credit.adjustment' | 'credit.settings' | 'credit.refund' | 'generation.submit' | 'generation.completed' | 'generation.failed' | 'image.delete'
+  action: 'admin.create' | 'auth.login' | 'auth.login_failed' | 'auth.logout' | 'auth.register' | 'auth.email_verified' | 'auth.password_reset' | 'mail.code_sent' | 'mail.test' | 'mail.failed' | 'user.update' | 'user.password_reset' | 'site.update' | 'announcement.create' | 'announcement.update' | 'announcement.delete' | 'model.create' | 'model.update' | 'model.delete' | 'channel.create' | 'channel.update' | 'channel.delete' | 'credit.checkin' | 'credit.adjustment' | 'credit.settings' | 'credit.refund' | 'generation.submit' | 'generation.completed' | 'generation.failed' | 'generation.unconfirmed' | 'generation.resolve.charge' | 'generation.resolve.refund' | 'image.delete'
   ip: string
   createdAt: number
   target: string | null

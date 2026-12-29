@@ -28,12 +28,6 @@ export const userQueries = defineQueries((db) => ({
   promote: db.prepare("UPDATE users SET role = 'admin' WHERE id = ?"),
   emailTaken: db.prepare('SELECT 1 FROM users WHERE email = ?'),
   rename: db.prepare('UPDATE users SET name = ? WHERE id = ?'),
-  stats: db.prepare(`
-    SELECT COUNT(*) AS users,
-      COALESCE(SUM(status = 'active'), 0) AS activeUsers,
-      COALESCE(SUM(role = 'admin'), 0) AS admins
-    FROM users
-  `),
   email: db.prepare('SELECT email FROM users WHERE id = ?'),
   mailByEmail: db.prepare('SELECT id, password_hash AS passwordHash, status FROM users WHERE email = ?'),
   passwordById: db.prepare('SELECT password_hash, status FROM users WHERE id = ?'),

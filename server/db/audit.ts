@@ -10,8 +10,13 @@ export const auditQueries = defineQueries((db) => ({
     ORDER BY a.id DESC LIMIT ? OFFSET ?
   `),
   insert: db.prepare('INSERT INTO audit_logs (actor_id, action, ip, created_at, target) VALUES (?, ?, ?, ?, ?)'),
+  linkSubmission: db.prepare('INSERT INTO generation_submissions (request_id, audit_id) VALUES (?, ?)'),
+  submission: db.prepare(`
+    SELECT a.ip FROM generation_submissions s JOIN audit_logs a ON a.id = s.audit_id
+    WHERE s.request_id = ?
+  `),
 }))
 
 export function writeAudit(db: DatabaseSync, actorId: string | null, action: string, ip: string, now: number, target: string | null = null) {
-  auditQueries(db).insert.run(actorId, action, ip, now, target)
+  return auditQueries(db).insert.run(actorId, action, ip, now, target).lastInsertRowid
 }

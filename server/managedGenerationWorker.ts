@@ -5,7 +5,7 @@ import { buildDirectApiUrl, getNewApiProxyRoot } from '../shared/apiUrl.ts'
 import { getGenerationJob, getGenerationResult, isGenerationRejection, parseServerSentEventBlock } from '../shared/generationResponse.ts'
 import { changeCredits } from './credits.ts'
 import { inTransaction } from './database.ts'
-import { writeAudit } from './db/audit.ts'
+import { auditQueries, writeAudit } from './db/audit.ts'
 import { generationQueries } from './db/generation.ts'
 import { imageQueries } from './db/images.ts'
 import type { readGenerationConfig } from './generation.ts'
@@ -35,7 +35,7 @@ export type GenerationRequest = {
   expires_at: number
 }
 
-function settleGeneration(db: DatabaseSync, row: GenerationRequest, images: StoredImage[], protocol: Protocol, stream: boolean, ip: string, failure: { error: string; message?: string }, rule?: ChannelErrorRule) {
+function settleGeneration(db: DatabaseSync, row: GenerationRequest, images: StoredImage[], protocol: Protocol, stream: boolean, failure: { error: string; message?: string }, httpStatus: number) {
   return inTransaction(db, () => {
     const count = images.length
     const current = generationQueries(db).chargeState.get(row.id)!
@@ -46,30 +46,34 @@ function settleGeneration(db: DatabaseSync, row: GenerationRequest, images: Stor
       imageQueries(db).insert
         .run(image.id, row.id, image.mime, image.width, image.height, image.bytes, image.metadata, now, expires)
     }
+    // 图片清理后仍需保留交付张数和从提交到保存完成的耗时。
+    if (count) generationQueries(db).recordResult.run(row.id, count, Math.max(0, now - row.created_at))
     const charged = Math.min(count, row.requested) * row.price
     const refund = Number(current.charged) - charged
     const model = JSON.parse(row.model) as ManagedModel
     const channel = JSON.parse(row.channel) as StoredChannel
-    const stage = failure.error === 'generation_save_failed' ? ' · 图片保存失败' : rule ? ` · HTTP ${rule.status}` : ''
-    const target = `${channel.name} / ${model.modelId}${stage}`
+    // 异步轮询和重启恢复没有浏览器请求，来源以首次提交的日志为准。
+    const ip = String(auditQueries(db).submission.get(row.id)?.ip ?? 'unknown')
     if (refund) {
       changeCredits(db, { userId: row.user_id, amount: refund, kind: 'refund', reason: model.name, actorId: row.user_id, requestId: `generation:${row.id}:refund`, now: Date.now() })
-      writeAudit(db, row.user_id, 'credit.refund', ip, Date.now(), `${target} +${refund}`)
+      writeAudit(db, row.user_id, 'credit.refund', ip, now, channel.name)
     }
     generationQueries(db).finish
       .run(count ? 'completed' : 'failed', charged, count ? 200 : 409, count && stream ? 'text/event-stream' : 'application/json', count ? protocol : JSON.stringify(failure), row.id)
-    writeAudit(db, row.user_id, count ? 'generation.completed' : 'generation.failed', ip, Date.now(), `${target} · ${count} · ${charged}`)
+    const target = !count && httpStatus >= 400 ? `${channel.name}（HTTP ${httpStatus}）` : channel.name
+    writeAudit(db, row.user_id, count ? 'generation.completed' : 'generation.failed', ip, now, target)
     return true
   })
 }
 
 function markUnconfirmed(db: DatabaseSync, id: string, rule?: ChannelErrorRule) {
   inTransaction(db, () => {
-    const result = generationQueries(db).markUnconfirmed
-      .run(JSON.stringify({ error: 'generation_unconfirmed', message: rule?.message }), id)
-    if (!result.changes) return
-    const row = generationQueries(db).chargeOwner.get(id)!
-    writeAudit(db, String(row.user_id), 'generation.unconfirmed', 'unknown', Date.now(), `${id} · ${row.charged}${rule ? ` · HTTP ${rule.status}` : ''}`)
+    const row = generationQueries(db).markUnconfirmed
+      .get(JSON.stringify({ error: 'generation_unconfirmed', message: rule?.message }), id)
+    if (!row) return
+    const target = rule ? `${row.name}（HTTP ${rule.status}）` : String(row.name)
+    const ip = String(auditQueries(db).submission.get(id)?.ip ?? 'unknown')
+    writeAudit(db, String(row.user_id), 'generation.unconfirmed', ip, Date.now(), target)
   })
 }
 
@@ -112,13 +116,13 @@ export function createGenerationWorker(db: DatabaseSync, secretKey: Buffer, orig
       if (current.state !== 'queued') return
       const channel = JSON.parse(current.channel) as StoredChannel
       const protocol = channel.provider === 'sb2api-async' ? 'sub2api' : 'task'
-      start(current, { requestId: current.id, method: 'GET', path: `${channel.provider === 'bytedance' ? 'v3' : 'v1'}/${protocol === 'sub2api' ? 'images/' : ''}tasks/${encodeURIComponent(current.job_id!)}` }, protocol, 'unknown')
+      start(current, { requestId: current.id, method: 'GET', path: `${channel.provider === 'bytedance' ? 'v3' : 'v1'}/${protocol === 'sub2api' ? 'images/' : ''}tasks/${encodeURIComponent(current.job_id!)}` }, protocol)
     }, 1000)
     timer.unref()
     timers.set(row.id, timer)
   }
 
-  const start = (row: GenerationRequest, input: GenerationRequestInput, protocol: Protocol, ip: string) => {
+  const start = (row: GenerationRequest, input: GenerationRequestInput, protocol: Protocol) => {
     if (stopped || executions.has(row.id)) return
     const controller = new AbortController()
     const execution = { controller, promise: Promise.resolve(), text: '', stream: false, subscribers: new Set<Response>() }
@@ -280,7 +284,7 @@ export function createGenerationWorker(db: DatabaseSync, secretKey: Buffer, orig
             : { error: blocked ? 'generation_blocked' : 'generation_failed', message: rule?.message }
           let committed = false
           try {
-            committed = settleGeneration(db, row, saved, protocol, execution.stream, ip, failure, rule)
+            committed = settleGeneration(db, row, saved, protocol, execution.stream, failure, httpStatus)
           } catch (err) {
             console.error('站点图片结算失败', err)
             markUnconfirmed(db, row.id)

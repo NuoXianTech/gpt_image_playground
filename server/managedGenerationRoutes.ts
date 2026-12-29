@@ -6,8 +6,9 @@ import { createImageStore } from './imageStore.ts'
 import { registerImageRoutes } from './imageRoutes.ts'
 import { changeCredits } from './credits.ts'
 import { inTransaction } from './database.ts'
-import { writeAudit } from './db/audit.ts'
+import { auditQueries, writeAudit } from './db/audit.ts'
 import { generationQueries } from './db/generation.ts'
+import { userQueries } from './db/users.ts'
 import { readGenerationCatalog, readGenerationConfig } from './generation.ts'
 import { createGenerationWorker, recoverGenerationRequests, sendGenerationResponse, type GenerationRequest, type StoredChannel } from './managedGenerationWorker.ts'
 import { validateGeneration } from './managedGeneration.ts'
@@ -50,7 +51,8 @@ export function registerManagedGenerationRoutes(app: Express, opts: { origin: st
       if (req.body.action === 'refund' && row.charged) changeCredits(db, { userId: row.user_id, amount: row.charged, kind: 'refund', reason: (JSON.parse(row.model) as ManagedModel).name, actorId, requestId: `generation:${row.id}:refund`, now: Date.now() })
       generationQueries(db).resolve
         .run(req.body.action === 'refund' ? 0 : row.charged, JSON.stringify({ error: req.body.action === 'refund' ? 'generation_failed' : 'generation_result_unavailable' }), row.id)
-      writeAudit(db, actorId, `generation.resolve.${req.body.action}`, req.ip ?? 'unknown', Date.now(), `${row.id} · ${row.user_id} · ${row.charged}`)
+      const user = userQueries(db).email.get(row.user_id)!
+      writeAudit(db, actorId, `generation.resolve.${req.body.action}`, req.ip ?? 'unknown', Date.now(), String(user.email))
       return null
     })
     if (result) { res.status(result === 'not_found' ? 404 : 409).json({ error: result }); return }
@@ -100,11 +102,12 @@ export function registerManagedGenerationRoutes(app: Express, opts: { origin: st
       }
       generationQueries(db).create
         .run(input.requestId, userId, channelId, JSON.stringify(channel), JSON.stringify(valid.model), fingerprint, valid.requested, valid.model.creditsPerImage, charged, 'processing', now, now + channel.settings.timeout * 1000)
-      writeAudit(db, userId, 'generation.submit', req.ip ?? 'unknown', now, `${channel.name} / ${valid.model.modelId} · ${charged}`)
+      const auditId = writeAudit(db, userId, 'generation.submit', req.ip ?? 'unknown', now, channel.name)
+      auditQueries(db).linkSubmission.run(input.requestId, auditId)
       return generationQueries(db).byId.get(input.requestId) as GenerationRequest
     })
     if (typeof result === 'string') { res.status(['generation_concurrency_limit', 'generation_user_concurrency_limit'].includes(result) ? 429 : 409).json({ error: result }); return }
-    worker.start(result, input, valid.protocol, req.ip ?? 'unknown')
+    worker.start(result, input, valid.protocol)
     res.set({ 'X-Generation-Id': result.id, 'X-Generation-State': 'processing' }).status(202).json({ requestId: result.id })
   })
 }

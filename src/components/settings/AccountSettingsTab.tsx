@@ -99,7 +99,7 @@ export default function AccountSettingsTab() {
         <div className="divide-y divide-line border-t border-line">
           <SettingRow className="py-4" label={t('admin.email')} control={<span className="min-w-0 flex-1 break-all text-right text-sm text-fg-body">{session.user.email}</span>} />
           {emailStatus && <SettingRow className="py-4" label={t('account.emailVerification')} control={<div className="flex flex-wrap items-center justify-end gap-3 text-sm">
-            <span className={emailStatus.verified ? 'text-tone-green' : 'text-fg-muted'}>{t(emailStatus.verified ? 'account.emailVerified' : 'account.emailUnverified')}</span>
+            <span className={emailStatus.verified ? 'text-tone-green' : 'text-fg-muted'}>{t(emailStatus.verified ? 'account.verified' : 'account.emailUnverified')}</span>
             {!emailStatus.verified && emailStatus.available && <Button onClick={() => openAuth('verify')}>{t('account.verifyEmail')}</Button>}
           </div>} />}
           {usage && <SettingRow className="py-4" label={t('account.generationConcurrency')} control={

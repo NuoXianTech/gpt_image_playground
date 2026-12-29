@@ -73,7 +73,7 @@ beforeEach(async () => {
   other = login('other')
   db.prepare('INSERT INTO credit_balances VALUES (?, ?)').run('user', 100)
   saveConfig()
-  const app = createApp({ db, origin: ORIGIN, secretKey })
+  const app = createApp({ db, origin: ORIGIN, secretKey, trustedProxies: ['127.0.0.1', '192.0.2.1'] })
   stopWorker = app.locals.stopGenerationWorker
   server = createServer(app)
   base = await listen(server)
@@ -146,6 +146,10 @@ describe('内置渠道生图与积分结算', () => {
       await restart()
       expect(readdirSync(join(dir, 'images'))).toHaveLength(0)
       expect((await generate(body)).status).toBe(410)
+      db.exec("UPDATE users SET role = 'admin' WHERE id = 'user'")
+      const stats = await (await fetch(`${base}/api/admin/overview`, { headers: auth })).json()
+      expect(stats).toMatchObject({ totalImages: 1, successRate: 1 })
+      expect(stats.averageDurationMs).toBeGreaterThanOrEqual(0)
       expect(calls).toHaveLength(1)
       expect(balance()).toBe(93)
     } finally {
@@ -286,6 +290,8 @@ describe('内置渠道生图与积分结算', () => {
     db.exec("UPDATE users SET role = 'admin' WHERE id = 'user'")
     expect((await post('admin/images/' + result.data[0].url.split('/').at(-1) + '/delete', {})).status).toBe(200)
     expect(await (await generate(body)).json()).toEqual({ data: [result.data[1]] })
+    const stats = await (await fetch(`${base}/api/admin/overview`, { headers: auth })).json()
+    expect(stats).toMatchObject({ totalImages: 2, successRate: 1 })
     expect(balance()).toBe(86)
     expect(calls).toHaveLength(1)
   })
@@ -416,9 +422,10 @@ describe('内置渠道生图与积分结算', () => {
     db.exec("INSERT INTO app_meta VALUES ('generation_concurrency', '1'), ('user_generation_concurrency', '1')")
     streamReply = (res) => res.destroy()
     const body = input()
-    expect(await (await generate(body)).json()).toEqual({ error: 'generation_unconfirmed' })
+    expect(await (await generate(body, { ...auth, 'X-Forwarded-For': '198.51.100.8' })).json()).toEqual({ error: 'generation_unconfirmed' })
     recoverGenerationRequests(db, true)
     recoverGenerationRequests(db, true)
+    expect(db.prepare("SELECT ip FROM audit_logs WHERE action = 'generation.unconfirmed'").all()).toEqual([{ ip: '198.51.100.8' }])
     expect(await (await generate(body)).json()).toEqual({ error: 'generation_unconfirmed' })
     expect(balance()).toBe(93)
     expect(calls).toHaveLength(1)
@@ -428,6 +435,7 @@ describe('内置渠道生图与积分结算', () => {
     expect(balance()).toBe(86)
     db.prepare("UPDATE users SET role = 'admin' WHERE id = 'user'").run()
     for (let idx = 0; idx < 2; idx++) expect((await post(`admin/generation/requests/${body.requestId}/resolve`, { action })).status).toBe(200)
+    expect(db.prepare("SELECT ip FROM audit_logs WHERE action LIKE 'generation.resolve.%'").get()!.ip).toBe('127.0.0.1')
     expect(db.prepare('SELECT COUNT(*) AS total FROM credit_entries').get()!.total).toBe(action === 'refund' ? 3 : 2)
     expect(balance()).toBe(action === 'refund' ? 93 : 86)
     expect(calls).toHaveLength(2)
@@ -438,7 +446,7 @@ describe('内置渠道生图与积分结算', () => {
     db.exec("INSERT INTO app_meta VALUES ('generation_concurrency', '1'), ('user_generation_concurrency', '1')")
     reply = async () => ({ body: { task_id: 'restart-job' } })
     const body = input({}, 'v1/images/generations/async')
-    await generate(body)
+    await generate(body, { ...auth, 'X-Forwarded-For': '198.51.100.9, 192.0.2.1' })
     await stopWorker()
     server.closeAllConnections()
     await new Promise<void>((resolve) => server.close(() => resolve()))
@@ -457,6 +465,10 @@ describe('内置渠道生图与积分结算', () => {
     expect(await (await generate(body)).json()).toEqual({ task_id: body.requestId })
     expect(calls.filter((call) => !call.path.includes('/tasks/'))).toHaveLength(1)
     expect(db.prepare('SELECT COUNT(*) AS total FROM credit_entries').get()!.total).toBe(1)
+    expect(db.prepare("SELECT action, ip FROM audit_logs WHERE action LIKE 'generation.%' ORDER BY id").all()).toEqual([
+      { action: 'generation.submit', ip: '198.51.100.9' },
+      { action: 'generation.completed', ip: '198.51.100.9' },
+    ])
     expect(balance()).toBe(93)
     expect(db.prepare('PRAGMA user_version').get()!.user_version).toBe(1)
   })
@@ -525,11 +537,12 @@ describe('内置渠道生图与积分结算', () => {
     let ready = false
     reply = async () => ({ body: calls.at(-1)!.path.includes('/tasks/') ? ready ? { status: 'completed', result: { data: [{ b64_json: png }] } } : { status: 'running' } : { task_id: 'job-1', message: 'server-secret-key' } })
     const body = input({ n: 2 }, 'v1/images/generations/async')
-    expect(await (await generate(body)).json()).toEqual({ task_id: body.requestId })
+    expect(await (await generate(body, { ...auth, 'X-Forwarded-For': '2001:db8::5' })).json()).toEqual({ task_id: body.requestId })
     expect(balance()).toBe(86)
     saveConfig('sb2api-async', 99, false)
     ready = true
     await vi.waitFor(() => expect(db.prepare('SELECT state FROM generation_requests').get()!.state).toBe('completed'), { timeout: 2500 })
+    expect(db.prepare("SELECT ip FROM audit_logs WHERE action = 'credit.refund'").get()!.ip).toBe('2001:db8::5')
     expect(balance()).toBe(93)
     const count = calls.length
     expect(await (await generate(body)).json()).toEqual({ task_id: body.requestId })
@@ -554,7 +567,7 @@ describe('内置渠道生图与积分结算', () => {
     expect((await post(`admin/generation/requests/${body.requestId}/resolve`, { action: 'refund' })).status).toBe(200)
     expect(balance()).toBe(100)
     expect(db.prepare("SELECT COUNT(*) AS total FROM credit_entries WHERE kind = 'refund'").get()!.total).toBe(1)
-    expect(db.prepare("SELECT COUNT(*) AS total FROM audit_logs WHERE action = 'generation.resolve.refund'").get()!.total).toBe(1)
+    expect(db.prepare("SELECT target FROM audit_logs WHERE action = 'generation.resolve.refund'").all()).toEqual([{ target: 'user@example.com' }])
   })
 
   it('启动时未知同步任务不再重发或退款，已保存的异步回执可继续轮询', async () => {
@@ -681,10 +694,16 @@ describe('内置渠道生图与积分结算', () => {
     expect(balance()).toBe(100)
     expect(db.prepare('SELECT kind, amount FROM credit_entries ORDER BY id').all()).toEqual([{ kind: 'generation', amount: -7 }, { kind: 'refund', amount: 7 }])
     expect(db.prepare('SELECT state, charged FROM generation_requests').get()).toEqual({ state: 'failed', charged: 0 })
+    expect(db.prepare('SELECT action, target FROM audit_logs ORDER BY id').all()).toEqual([
+      { action: 'generation.submit', target: '内置渠道' },
+      { action: 'credit.refund', target: '内置渠道' },
+      { action: 'generation.failed', target: `内置渠道（HTTP ${status}）` },
+    ])
     expect(db.prepare('SELECT count(*) AS n FROM generation_images').get()!.n).toBe(0)
     reply = async () => ({ body: { data: [{ b64_json: png }] } })
     expect((await generate()).status).toBe(200)
     expect(balance()).toBe(93)
+    expect(db.prepare("SELECT target FROM audit_logs WHERE action = 'generation.completed'").get()!.target).toBe('内置渠道')
   })
 
   it('相同状态码按配置分别退款或进入核对，释放并发并保存原提示', async () => {

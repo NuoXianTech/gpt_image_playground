@@ -351,7 +351,7 @@ it('账号设置验证邮箱，验证弹窗绑定已登录邮箱并携带 CSRF�
   await act(async () => dialogs.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
   expect(fetch).toHaveBeenCalledWith('/api/auth/email/verify', expect.objectContaining({ body: JSON.stringify({ code: '12345678' }), headers: expect.objectContaining({ 'X-CSRF-Token': session.csrfToken }) }))
   expect(useStore.getState().toast).toMatchObject({ type: 'success', message: '邮箱已验证' })
-  expect(dialogs.textContent).toContain('邮箱已验证')
+  expect(Array.from(dialogs.querySelectorAll('span')).some((el) => el.textContent === '已验证')).toBe(true)
   expect(dialogs.children).toHaveLength(1)
 })
 

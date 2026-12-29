@@ -33,7 +33,7 @@ function NavigationApp() {
 
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
-  vi.stubGlobal('fetch', vi.fn(async (url) => Response.json(String(url) === '/api/site' ? site : { users: 1, activeUsers: 1, admins: 1, logs: 1 })))
+  vi.stubGlobal('fetch', vi.fn(async (url) => Response.json(String(url) === '/api/site' ? site : { registeredUsers: 1, totalImages: 0, successRate: null, averageDurationMs: null, range: '24h', trend: [], checkins: [], generations: [], balances: [] })))
   window.history.replaceState(null, '', '/')
   useAccount.setState({ ...initialAccount, ready: true, session: anonymous }, true)
   useAppPage.setState({ page: 'playground', pendingAdmin: false })
@@ -88,7 +88,7 @@ it('直接访问后台时已登录的管理员正常进入后台', async () => {
   expect(app.querySelector('nav[aria-label="后台导航"]')).not.toBeNull()
   expect(app.querySelector('nav[aria-label="后台导航"]')?.textContent).not.toContain('积分管理')
   expect(dialogs.children).toHaveLength(0)
-  expect(fetch).toHaveBeenCalledWith('/api/admin/overview', expect.anything())
+  expect(fetch).toHaveBeenCalledWith('/api/admin/overview?range=24h', expect.anything())
 })
 
 it('后台登录弹窗保留目标，切换登录注册模式后成功登录进入后台', async () => {

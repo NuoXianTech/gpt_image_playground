@@ -147,10 +147,10 @@ export function registerGenerationRoutes(app: Express, opts: { db: DatabaseSync;
           return normalizeModel({ ...raw, channelId: item.id }, saved)
         }) as Array<ManagedModel | null>
         if (models.some((model) => !model) || new Set(models.map((model) => model!.modelId)).size !== models.length) return 'invalid_input'
-        for (const model of config.models.filter((model) => model.channelId === item.id && !models.some((value) => value!.id === model.id))) writeAudit(db, (res.locals.user as AccountUser).id, 'model.delete', req.ip ?? 'unknown', Date.now(), `${item.name} / ${model.modelId}`)
+        for (const model of config.models.filter((model) => model.channelId === item.id && !models.some((value) => value!.id === model.id))) writeAudit(db, (res.locals.user as AccountUser).id, 'model.delete', req.ip ?? 'unknown', Date.now(), model.name)
         for (const model of models as ManagedModel[]) {
           const saved = config.models.find((value) => value.id === model.id)
-          if (!saved || JSON.stringify(saved) !== JSON.stringify(model)) writeAudit(db, (res.locals.user as AccountUser).id, saved ? 'model.update' : 'model.create', req.ip ?? 'unknown', Date.now(), `${item.name} / ${model.modelId}`)
+          if (!saved || JSON.stringify(saved) !== JSON.stringify(model)) writeAudit(db, (res.locals.user as AccountUser).id, saved ? 'model.update' : 'model.create', req.ip ?? 'unknown', Date.now(), model.name)
         }
         config.models = [...config.models.filter((model) => model.channelId !== item.id), ...models as ManagedModel[]]
       }
@@ -167,7 +167,7 @@ export function registerGenerationRoutes(app: Express, opts: { db: DatabaseSync;
       const config = readGenerationConfig(db)
       const item = config.channels.find((value) => value.id === req.params.id)
       if (!item) return 'not_found'
-      for (const model of config.models.filter((model) => model.channelId === item.id)) writeAudit(db, (res.locals.user as AccountUser).id, 'model.delete', req.ip ?? 'unknown', Date.now(), `${item.name} / ${model.modelId}`)
+      for (const model of config.models.filter((model) => model.channelId === item.id)) writeAudit(db, (res.locals.user as AccountUser).id, 'model.delete', req.ip ?? 'unknown', Date.now(), model.name)
       config.channels = config.channels.filter((value) => value.id !== item.id)
       config.models = config.models.filter((model) => model.channelId !== item.id)
       writeGenerationConfig(db, config)
