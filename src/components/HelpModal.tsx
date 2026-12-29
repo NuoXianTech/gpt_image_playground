@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { createPortal } from 'react-dom'
 import { Trans } from 'react-i18next'
 import { i18n, t, useLanguage } from '../lib/i18n'
+import { PROJECT_URL } from '../lib/releaseUpdates'
 import type { AppMode } from '../types'
 import { useDialogLayer } from '../hooks/useDialogLayer'
 import { CheckIcon, CloseIcon, GithubIcon, HelpCircleIcon } from './icons'
@@ -243,7 +244,7 @@ export default function HelpModal({ appMode, isFavoriteCollectionOverview = fals
 
         <div className="pt-4 border-t border-line flex justify-center">
           <a
-            href="https://github.com/CookSleep/gpt_image_playground"
+            href={PROJECT_URL}
             target="_blank"
             rel="noopener noreferrer"
             className="flex items-center gap-2 text-sm font-medium text-fg-muted hover:text-fg transition-colors group"

@@ -4,6 +4,7 @@ import { useStore } from '../store'
 import { useDialogLayer } from '../hooks/useDialogLayer'
 import { CloseIcon, HeartIcon } from './icons'
 import { i18n, t, useLanguage } from '../lib/i18n'
+import { PROJECT_URL } from '../lib/releaseUpdates'
 
 export default function SupportPromptModal() {
   useLanguage()
@@ -73,17 +74,7 @@ export default function SupportPromptModal() {
 
         <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
           <a
-            href="https://www.ifdian.net/a/cooksleep"
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={dismissSupportPrompt}
-            className="flex w-full sm:w-auto flex-1 items-center justify-center gap-2 rounded-2xl bg-[#946ce6] px-5 py-3.5 text-[15px] font-semibold text-white transition-all hover:bg-[#8358dc] active:scale-[0.98] dark:bg-[#946ce6] dark:hover:bg-[#a885ee]"
-          >
-            <HeartIcon filled className="h-4 w-4" />
-            {t('supportPromptModal.sponsor')}
-          </a>
-          <a
-            href="https://github.com/CookSleep/gpt_image_playground/issues"
+            href={`${PROJECT_URL}/issues`}
             target="_blank"
             rel="noopener noreferrer"
             onClick={dismissSupportPrompt}

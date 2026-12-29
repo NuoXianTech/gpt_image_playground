@@ -3,9 +3,10 @@ import { compareVersions } from '../../server/compareVersions'
 
 export { compareVersions } from '../../server/compareVersions'
 
-export const RELEASE_REPO = 'CookSleep/gpt_image_playground'
-export const RELEASES_PAGE_URL = `https://github.com/${RELEASE_REPO}/releases`
-export const LICENSE_URL = `https://github.com/${RELEASE_REPO}/blob/main/LICENSE`
+export const RELEASE_REPO = 'NuoXianTech/gpt_image_playground'
+export const PROJECT_URL = `https://github.com/${RELEASE_REPO}`
+export const RELEASES_PAGE_URL = `${PROJECT_URL}/releases`
+export const LICENSE_URL = `${PROJECT_URL}/blob/main/LICENSE`
 export const RELEASES_PER_PAGE = 10
 // GitHub API 未登录每小时限 60 次，一小时内复用本地缓存
 export const RELEASE_CACHE_TTL_MS = 60 * 60 * 1000

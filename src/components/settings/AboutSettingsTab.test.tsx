@@ -25,11 +25,24 @@ describe('AboutSettingsTab update check error localization', () => {
 
     try {
       setLanguage('en')
+      localStorage.setItem('release-cache-v1', JSON.stringify({ fetchedAt: Date.now(), pages: 1, hasMore: false, releases: [{ tag: 'v9.0.0', version: '9.0.0', body: '', publishedAt: '', url: 'https://github.com/CookSleep/gpt_image_playground/releases/tag/v9.0.0' }] }))
       fetchMock.mockResolvedValueOnce(new Response('{}', { status: 429 }))
-      await expect(checkForUpdates(0)).rejects.toThrow('GitHub 请求过于频繁，请稍后再试')
+      await expect(checkForUpdates()).rejects.toThrow('GitHub 请求过于频繁，请稍后再试')
+      expect(fetchMock).toHaveBeenCalledWith('https://api.github.com/repos/NuoXianTech/gpt_image_playground/releases?per_page=10&page=1', expect.anything())
+      expect(useReleaseUpdates.getState().releases).toEqual([])
 
       act(() => root.render(<AboutSettingsTab onOpenFontLicenses={vi.fn()} />))
       expect(container.textContent).toContain('Too many requests to GitHub. Try again later.')
+      expect(container.textContent).toContain('@CookSleep · @nuoxi4n')
+      expect(container.textContent).not.toContain('Sponsor the author')
+      expect(Array.from(container.querySelectorAll('a')).map((link) => link.href)).toEqual([
+        'https://github.com/NuoXianTech/gpt_image_playground',
+        'https://github.com/CookSleep',
+        'https://github.com/nuoxi4n',
+        'https://github.com/NuoXianTech/gpt_image_playground',
+        'https://github.com/NuoXianTech/gpt_image_playground/issues',
+        'https://github.com/NuoXianTech/gpt_image_playground/blob/main/LICENSE',
+      ])
 
       act(() => setLanguage('zh-CN'))
       expect(container.textContent).toContain('GitHub 请求过于频繁，请稍后再试')

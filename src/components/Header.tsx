@@ -6,7 +6,7 @@ import { getAgentConversationDisplayTitle } from '../lib/agentConversationState'
 import { getPageScroller, getPageScrollTop } from '../lib/pageScroll'
 import { isIOS } from '../lib/platform'
 import { isPresetConfigOnlyEnabled } from '../lib/presetConfig'
-import { shouldShowUpdate } from '../lib/releaseUpdates'
+import { PROJECT_URL, shouldShowUpdate } from '../lib/releaseUpdates'
 import { hasSyncContentSelected, validateSyncConnectionConfig } from '../lib/syncConfig'
 import { useSyncStatus } from '../lib/syncStateStorage'
 import { dismissAllTooltips } from '../lib/tooltipDismiss'
@@ -210,7 +210,7 @@ export default function Header() {
                 <>
                   <span className="min-w-0 truncate text-[17px] font-bold tracking-tight text-fg sm:hidden">{favoriteCollectionTitle}</span>
                   <a
-                    href={site ? '/' : 'https://github.com/CookSleep/gpt_image_playground'}
+                    href={site ? '/' : PROJECT_URL}
                     onClick={goHome}
                     target={site ? undefined : '_blank'}
                     rel="noopener noreferrer"
@@ -221,7 +221,7 @@ export default function Header() {
                 </>
               ) : (
                 <a
-                  href={site ? '/' : 'https://github.com/CookSleep/gpt_image_playground'}
+                  href={site ? '/' : PROJECT_URL}
                   onClick={goHome}
                   target={site ? undefined : '_blank'}
                   rel="noopener noreferrer"

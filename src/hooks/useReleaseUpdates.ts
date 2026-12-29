@@ -1,12 +1,12 @@
 import { useEffect } from 'react'
 import { create } from 'zustand'
 import type { ReleaseCache, ReleaseInfo } from '../lib/releaseUpdates'
-import { getReleasesApiUrl, isReleaseCacheFresh, RELEASE_CACHE_TTL_MS, mergeReleasePage, parseReleaseCache, parseReleasePage } from '../lib/releaseUpdates'
+import { getReleasesApiUrl, isReleaseCacheFresh, RELEASE_CACHE_TTL_MS, RELEASE_REPO, mergeReleasePage, parseReleaseCache, parseReleasePage } from '../lib/releaseUpdates'
 import { readLocal, writeLocal } from '../lib/localRecord'
 import { apiFetch } from '../lib/platform'
 
-const CACHE_KEY = 'release-cache-v1'
-const IGNORED_KEY = 'ignored-release-version'
+const CACHE_KEY = `release-cache:${RELEASE_REPO}`
+const IGNORED_KEY = `ignored-release-version:${RELEASE_REPO}`
 
 interface ReleaseUpdatesState {
   releases: ReleaseInfo[]

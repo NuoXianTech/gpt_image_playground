@@ -261,8 +261,7 @@
     "githubRepository": "GitHub repository",
     "licensesForFontsAndDependenciesUsedIn": "Licenses for fonts and dependencies used in this app",
     "openSourceLicense": "Open-source license",
-    "sponsorTheAuthor": "Sponsor the author",
-    "supportAndFeedback": "Support and feedback",
+    "feedback": "Feedback",
     "thankYouForUsingImprovingAndSupporting": "Thank you for using, improving, and supporting this project.",
     "thisSoftwareIsOpenSourceUnderThe": "This software is open source under the MIT license",
     "updateAvailable": "Update available",
@@ -658,7 +657,7 @@
     "apiProxy": "API proxy",
     "appName": "GPT Image Playground",
     "aspectRatio": "Aspect ratio",
-    "authorHandle": "@CookSleep",
+    "authorHandle": "@nuoxi4n",
     "auto": "Auto",
     "background": "Background",
     "brush": "Brush",
@@ -1752,8 +1751,7 @@
     "youCanUseAgentInEitherOf": "You can use Agent in either of these ways:\n1. In **Settings → Agent configuration**, set **Use separate API configurations** to **Hybrid**. A text model can then work with your current image model."
   },
   "supportPromptModal": {
-    "milestoneMessage": "You’ve generated over <strong>50</strong> images!<br />If you find Playground useful,<br />consider sponsoring the author or sharing your feedback.",
-    "sponsor": "Sponsor",
+    "milestoneMessage": "You’ve generated over <strong>50</strong> images!<br />Share issues and suggestions in the project repository.",
     "thanksForUsingPlayground": "Thanks for using Playground 🎉"
   },
   "syncSettingsTab": {
