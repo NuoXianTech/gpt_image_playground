@@ -4,6 +4,7 @@ import { writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
+import { imageQueries } from './db/images.ts'
 import { ResizeFit, Transformer } from '@napi-rs/image'
 import { readImageBytes } from './imageDownload.ts'
 
@@ -23,16 +24,16 @@ export function createImageStore(db: DatabaseSync) {
 
   const remove = (id: string) => {
     for (const thumb of [false, true]) rmSync(path(id, thumb), { force: true })
-    db.prepare('DELETE FROM generation_images WHERE id = ?').run(id)
+    imageQueries(db).remove.run(id)
   }
   const cleanup = () => {
     if (!db.isOpen) return
-    for (const row of db.prepare('SELECT id FROM generation_images WHERE expires_at <= ? LIMIT 500').all(Date.now())) {
+    for (const row of imageQueries(db).expired.all(Date.now())) {
       try { remove(String(row.id)) } catch (err) { console.warn('清理过期图片失败', err) }
     }
   }
   // 进程可能在文件写入后、结算事务提交前退出。
-  const exists = db.prepare('SELECT 1 FROM generation_images WHERE id = ?')
+  const exists = imageQueries(db).exists
   for (const file of existsSync(dir) ? readdirSync(dir) : []) {
     const id = file.match(/^([a-f0-9-]{36})\.gip-(?:image|thumb)$/)?.[1]
     if (!id || exists.get(id)) continue

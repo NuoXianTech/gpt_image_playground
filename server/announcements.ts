@@ -3,17 +3,19 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { Express, RequestHandler } from 'express'
 import type { AccountUser, ManagedAnnouncement } from './types.ts'
 import { inTransaction } from './database.ts'
+import { writeAudit } from './db/audit.ts'
+import { settingsQueries } from './db/settings.ts'
 import { DEFAULT_ANNOUNCEMENTS } from './defaultAnnouncements.ts'
 import { isAnnouncementConditionValid } from './announcementConditions.ts'
 
 export function readAnnouncements(db: DatabaseSync): ManagedAnnouncement[] {
-  const row = db.prepare("SELECT value FROM app_meta WHERE key = 'announcements'").get()
+  const row = settingsQueries(db).value.get('announcements')
   if (row) return JSON.parse(row.value as string) as ManagedAnnouncement[]
-  const legacy = db.prepare('SELECT announcement FROM site_settings WHERE id = 1').get()!.announcement as string
+  const legacy = settingsQueries(db).announcement.get()!.announcement as string
   const items = legacy.trim()
     ? [{ id: 'site-announcement', title: '网站公告', content: legacy, enabled: true, locales: { en: { title: 'Site announcement' } } }, ...DEFAULT_ANNOUNCEMENTS]
     : DEFAULT_ANNOUNCEMENTS
-  db.prepare("INSERT INTO app_meta (key, value) VALUES ('announcements', ?)").run(JSON.stringify(items))
+  settingsQueries(db).insert.run('announcements', JSON.stringify(items))
   return items
 }
 
@@ -80,8 +82,8 @@ export function registerAnnouncementRoutes(app: Express, opts: { db: DatabaseSyn
       const item = normalizeInput(req.body, previous)
       if (!item) return 'invalid_input'
       const next = previous ? items.map((value) => value.id === item.id ? item : value) : [item, ...items]
-      db.prepare("UPDATE app_meta SET value = ? WHERE key = 'announcements'").run(JSON.stringify(next))
-      db.prepare('INSERT INTO audit_logs (actor_id, action, ip, created_at, target) VALUES (?, ?, ?, ?, ?)').run((res.locals.user as AccountUser).id, previous ? 'announcement.update' : 'announcement.create', req.ip ?? 'unknown', Date.now(), item.title)
+      settingsQueries(db).updateValue.run(JSON.stringify(next), 'announcements')
+      writeAudit(db, (res.locals.user as AccountUser).id, previous ? 'announcement.update' : 'announcement.create', req.ip ?? 'unknown', Date.now(), item.title)
       return item
     })
     if (typeof result === 'string') { res.status(result === 'not_found' ? 404 : 400).json({ error: result }); return }
@@ -92,8 +94,8 @@ export function registerAnnouncementRoutes(app: Express, opts: { db: DatabaseSyn
       const items = readAnnouncements(db)
       const item = items.find((value) => value.id === req.params.id)
       if (!item) return false
-      db.prepare("UPDATE app_meta SET value = ? WHERE key = 'announcements'").run(JSON.stringify(items.filter((value) => value.id !== item.id)))
-      db.prepare('INSERT INTO audit_logs (actor_id, action, ip, created_at, target) VALUES (?, ?, ?, ?, ?)').run((res.locals.user as AccountUser).id, 'announcement.delete', req.ip ?? 'unknown', Date.now(), item.title)
+      settingsQueries(db).updateValue.run(JSON.stringify(items.filter((value) => value.id !== item.id)), 'announcements')
+      writeAudit(db, (res.locals.user as AccountUser).id, 'announcement.delete', req.ip ?? 'unknown', Date.now(), item.title)
       return true
     })
     if (!found) { res.status(404).json({ error: 'not_found' }); return }

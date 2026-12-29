@@ -5,20 +5,22 @@ import type { AccountUser, ChannelSettings, GenerationChannel, GenerationConfig,
 import { fetchModelPages } from '../shared/apiModels.ts'
 import { buildDirectApiUrl, getNewApiProxyRoot } from '../shared/apiUrl.ts'
 import { inTransaction } from './database.ts'
+import { writeAudit } from './db/audit.ts'
+import { settingsQueries } from './db/settings.ts'
 import { decryptSecret, encryptSecret } from './secrets.ts'
 
 type StoredChannel = Omit<ManagedChannel, 'hasApiKey'> & { apiKey: string }
 type StoredConfig = { models: ManagedModel[]; channels: StoredChannel[] }
 
 export function readGenerationConfig(db: DatabaseSync): StoredConfig {
-  const row = db.prepare("SELECT value FROM app_meta WHERE key = 'generation_config'").get()
+  const row = settingsQueries(db).value.get('generation_config')
   if (!row) return { models: [], channels: [] }
   return JSON.parse(row.value as string) as StoredConfig
 }
 
 export function readGenerationCatalog(db: DatabaseSync): GenerationChannel[] {
   const config = readGenerationConfig(db)
-  const preferred = db.prepare("SELECT value FROM app_meta WHERE key = 'preferred_generation_channel'").get()?.value
+  const preferred = settingsQueries(db).value.get('preferred_generation_channel')?.value
   return config.channels.filter((channel) => channel.enabled && channel.apiKey).map((channel) => ({
     id: channel.id, name: channel.name, provider: channel.provider, settings: channel.settings,
     models: config.models.filter((model) => model.channelId === channel.id && model.enabled),
@@ -26,7 +28,7 @@ export function readGenerationCatalog(db: DatabaseSync): GenerationChannel[] {
 }
 
 function writeGenerationConfig(db: DatabaseSync, config: StoredConfig) {
-  db.prepare('INSERT INTO app_meta VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run('generation_config', JSON.stringify(config))
+  settingsQueries(db).put.run('generation_config', JSON.stringify(config))
 }
 
 function publicChannel(item: StoredChannel): ManagedChannel {
@@ -145,16 +147,16 @@ export function registerGenerationRoutes(app: Express, opts: { db: DatabaseSync;
           return normalizeModel({ ...raw, channelId: item.id }, saved)
         }) as Array<ManagedModel | null>
         if (models.some((model) => !model) || new Set(models.map((model) => model!.modelId)).size !== models.length) return 'invalid_input'
-        for (const model of config.models.filter((model) => model.channelId === item.id && !models.some((value) => value!.id === model.id))) db.prepare('INSERT INTO audit_logs (actor_id, action, ip, created_at, target) VALUES (?, ?, ?, ?, ?)').run((res.locals.user as AccountUser).id, 'model.delete', req.ip ?? 'unknown', Date.now(), `${item.name} / ${model.modelId}`)
+        for (const model of config.models.filter((model) => model.channelId === item.id && !models.some((value) => value!.id === model.id))) writeAudit(db, (res.locals.user as AccountUser).id, 'model.delete', req.ip ?? 'unknown', Date.now(), `${item.name} / ${model.modelId}`)
         for (const model of models as ManagedModel[]) {
           const saved = config.models.find((value) => value.id === model.id)
-          if (!saved || JSON.stringify(saved) !== JSON.stringify(model)) db.prepare('INSERT INTO audit_logs (actor_id, action, ip, created_at, target) VALUES (?, ?, ?, ?, ?)').run((res.locals.user as AccountUser).id, saved ? 'model.update' : 'model.create', req.ip ?? 'unknown', Date.now(), `${item.name} / ${model.modelId}`)
+          if (!saved || JSON.stringify(saved) !== JSON.stringify(model)) writeAudit(db, (res.locals.user as AccountUser).id, saved ? 'model.update' : 'model.create', req.ip ?? 'unknown', Date.now(), `${item.name} / ${model.modelId}`)
         }
         config.models = [...config.models.filter((model) => model.channelId !== item.id), ...models as ManagedModel[]]
       }
       config.channels = previous ? config.channels.map((channel) => channel.id === item.id ? item : channel) : [item, ...config.channels]
       writeGenerationConfig(db, config)
-      db.prepare('INSERT INTO audit_logs (actor_id, action, ip, created_at, target) VALUES (?, ?, ?, ?, ?)').run((res.locals.user as AccountUser).id, previous ? 'channel.update' : 'channel.create', req.ip ?? 'unknown', Date.now(), item.name)
+      writeAudit(db, (res.locals.user as AccountUser).id, previous ? 'channel.update' : 'channel.create', req.ip ?? 'unknown', Date.now(), item.name)
       return publicChannel(item)
     })
     if (typeof result === 'string') { res.status(result === 'not_found' ? 404 : 400).json({ error: result }); return }
@@ -165,11 +167,11 @@ export function registerGenerationRoutes(app: Express, opts: { db: DatabaseSync;
       const config = readGenerationConfig(db)
       const item = config.channels.find((value) => value.id === req.params.id)
       if (!item) return 'not_found'
-      for (const model of config.models.filter((model) => model.channelId === item.id)) db.prepare('INSERT INTO audit_logs (actor_id, action, ip, created_at, target) VALUES (?, ?, ?, ?, ?)').run((res.locals.user as AccountUser).id, 'model.delete', req.ip ?? 'unknown', Date.now(), `${item.name} / ${model.modelId}`)
+      for (const model of config.models.filter((model) => model.channelId === item.id)) writeAudit(db, (res.locals.user as AccountUser).id, 'model.delete', req.ip ?? 'unknown', Date.now(), `${item.name} / ${model.modelId}`)
       config.channels = config.channels.filter((value) => value.id !== item.id)
       config.models = config.models.filter((model) => model.channelId !== item.id)
       writeGenerationConfig(db, config)
-      db.prepare('INSERT INTO audit_logs (actor_id, action, ip, created_at, target) VALUES (?, ?, ?, ?, ?)').run((res.locals.user as AccountUser).id, 'channel.delete', req.ip ?? 'unknown', Date.now(), item.name)
+      writeAudit(db, (res.locals.user as AccountUser).id, 'channel.delete', req.ip ?? 'unknown', Date.now(), item.name)
       return null
     })
     if (result) { res.status(404).json({ error: result }); return }

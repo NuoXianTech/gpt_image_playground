@@ -5,6 +5,9 @@ import { buildDirectApiUrl, getNewApiProxyRoot } from '../shared/apiUrl.ts'
 import { getGenerationJob, getGenerationResult, isGenerationRejection, parseServerSentEventBlock } from '../shared/generationResponse.ts'
 import { changeCredits } from './credits.ts'
 import { inTransaction } from './database.ts'
+import { writeAudit } from './db/audit.ts'
+import { generationQueries } from './db/generation.ts'
+import { imageQueries } from './db/images.ts'
 import type { readGenerationConfig } from './generation.ts'
 import { readImageRetentionHours } from './siteSettings.ts'
 import { generationPrompt, imageFields, imageResponse, previewEvent, type Protocol } from './imageResponse.ts'
@@ -35,12 +38,12 @@ export type GenerationRequest = {
 function settleGeneration(db: DatabaseSync, row: GenerationRequest, images: StoredImage[], protocol: Protocol, stream: boolean, ip: string, failure: { error: string; message?: string }, rule?: ChannelErrorRule) {
   return inTransaction(db, () => {
     const count = images.length
-    const current = db.prepare('SELECT state, charged FROM generation_requests WHERE id = ?').get(row.id)!
+    const current = generationQueries(db).chargeState.get(row.id)!
     if (!['processing', 'queued', 'unconfirmed'].includes(String(current.state))) return false
     const now = Date.now()
     const expires = now + readImageRetentionHours(db) * 3600000
     for (const image of images) {
-      db.prepare('INSERT INTO generation_images (id, request_id, mime, width, height, bytes, metadata, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      imageQueries(db).insert
         .run(image.id, row.id, image.mime, image.width, image.height, image.bytes, image.metadata, now, expires)
     }
     const charged = Math.min(count, row.requested) * row.price
@@ -51,28 +54,28 @@ function settleGeneration(db: DatabaseSync, row: GenerationRequest, images: Stor
     const target = `${channel.name} / ${model.modelId}${stage}`
     if (refund) {
       changeCredits(db, { userId: row.user_id, amount: refund, kind: 'refund', reason: model.name, actorId: row.user_id, requestId: `generation:${row.id}:refund`, now: Date.now() })
-      db.prepare('INSERT INTO audit_logs (actor_id, action, ip, created_at, target) VALUES (?, ?, ?, ?, ?)').run(row.user_id, 'credit.refund', ip, Date.now(), `${target} +${refund}`)
+      writeAudit(db, row.user_id, 'credit.refund', ip, Date.now(), `${target} +${refund}`)
     }
-    db.prepare('UPDATE generation_requests SET state = ?, charged = ?, response_status = ?, response_type = ?, response_body = ? WHERE id = ?')
+    generationQueries(db).finish
       .run(count ? 'completed' : 'failed', charged, count ? 200 : 409, count && stream ? 'text/event-stream' : 'application/json', count ? protocol : JSON.stringify(failure), row.id)
-    db.prepare('INSERT INTO audit_logs (actor_id, action, ip, created_at, target) VALUES (?, ?, ?, ?, ?)').run(row.user_id, count ? 'generation.completed' : 'generation.failed', ip, Date.now(), `${target} · ${count} · ${charged}`)
+    writeAudit(db, row.user_id, count ? 'generation.completed' : 'generation.failed', ip, Date.now(), `${target} · ${count} · ${charged}`)
     return true
   })
 }
 
 function markUnconfirmed(db: DatabaseSync, id: string, rule?: ChannelErrorRule) {
   inTransaction(db, () => {
-    const result = db.prepare("UPDATE generation_requests SET state = 'unconfirmed', response_status = 409, response_type = 'application/json', response_body = ? WHERE id = ? AND state IN ('processing', 'queued')")
+    const result = generationQueries(db).markUnconfirmed
       .run(JSON.stringify({ error: 'generation_unconfirmed', message: rule?.message }), id)
     if (!result.changes) return
-    const row = db.prepare('SELECT user_id, charged FROM generation_requests WHERE id = ?').get(id)!
-    db.prepare('INSERT INTO audit_logs (actor_id, action, ip, created_at, target) VALUES (?, ?, ?, ?, ?)').run(String(row.user_id), 'generation.unconfirmed', 'unknown', Date.now(), `${id} · ${row.charged}${rule ? ` · HTTP ${rule.status}` : ''}`)
+    const row = generationQueries(db).chargeOwner.get(id)!
+    writeAudit(db, String(row.user_id), 'generation.unconfirmed', 'unknown', Date.now(), `${id} · ${row.charged}${rule ? ` · HTTP ${rule.status}` : ''}`)
   })
 }
 
 export function recoverGenerationRequests(db: DatabaseSync, startup = false) {
-  if (startup) db.prepare("UPDATE generation_requests SET state = 'queued' WHERE state = 'processing' AND job_id IS NOT NULL").run()
-  const rows = db.prepare(`SELECT id FROM generation_requests WHERE (state IN ('processing', 'queued') AND expires_at <= ?)${startup ? " OR (state = 'processing' AND job_id IS NULL)" : ''}`).all(Date.now())
+  if (startup) generationQueries(db).requeueJobs.run()
+  const rows = generationQueries(db).recovery.all(Date.now(), Number(startup))
   for (const row of rows) markUnconfirmed(db, String(row.id))
 }
 
@@ -99,7 +102,7 @@ export function createGenerationWorker(db: DatabaseSync, secretKey: Buffer, orig
   const executions = new Map<string, { controller: AbortController; promise: Promise<void>; text: string; stream: boolean; subscribers: Set<Response> }>()
   const timers = new Map<string, ReturnType<typeof setTimeout>>()
   let stopped = false
-  const read = (id: string) => db.prepare('SELECT * FROM generation_requests WHERE id = ?').get(id) as GenerationRequest
+  const read = (id: string) => generationQueries(db).byId.get(id) as GenerationRequest
 
   const schedule = (row: GenerationRequest) => {
     if (stopped || timers.has(row.id)) return
@@ -230,7 +233,7 @@ export function createGenerationWorker(db: DatabaseSync, secretKey: Buffer, orig
           collect(payload, key)
           const job = submitting && !images.size && !failed ? getGenerationJob(payload) : null
           if (job) {
-            db.prepare("UPDATE generation_requests SET state = 'queued', job_id = ?, response_status = 200, response_type = ?, response_body = ? WHERE id = ? AND state = 'processing'").run(job, 'application/json', prompt, row.id)
+            generationQueries(db).queueJob.run(job, 'application/json', prompt, row.id)
             return
           }
           if (!submitting && !failed && !images.size && !terminal) return
@@ -255,7 +258,7 @@ export function createGenerationWorker(db: DatabaseSync, secretKey: Buffer, orig
           const saved: StoredImage[] = []
           // 生图结束后单独限制取图时间，用户断开连接不取消服务端保存。
           const deadline = Date.now() + 60_000
-          if (images.size) db.prepare("UPDATE generation_requests SET expires_at = ? WHERE id = ? AND state IN ('processing', 'queued')").run(deadline, row.id)
+          if (images.size) generationQueries(db).extendDeadline.run(deadline, row.id)
           const signal = AbortSignal.timeout(60_000)
           for (const [value, { metadata, fallback }] of images) {
             for (const source of fallback ? [value, fallback] : [value]) {
@@ -309,7 +312,7 @@ export function createGenerationWorker(db: DatabaseSync, secretKey: Buffer, orig
   }
 
   recoverGenerationRequests(db, true)
-  for (const row of db.prepare("SELECT * FROM generation_requests WHERE state = 'queued'").all() as GenerationRequest[]) schedule(row)
+  for (const row of generationQueries(db).queued.all() as GenerationRequest[]) schedule(row)
 
   return {
     start,

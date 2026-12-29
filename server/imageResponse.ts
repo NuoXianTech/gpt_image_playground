@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
+import { imageQueries } from './db/images.ts'
 import type { getGenerationResult } from '../shared/generationResponse.ts'
 import type { GenerationRequestInput } from './types.ts'
 import type { GenerationRequest } from './managedGenerationWorker.ts'
@@ -46,7 +47,7 @@ export function previewEvent(payload: Record<string, unknown>) {
 }
 
 export function imageResponse(db: DatabaseSync, row: GenerationRequest, origin: string) {
-  const images = db.prepare('SELECT id, mime, metadata FROM generation_images WHERE request_id = ? AND expires_at > ? ORDER BY rowid').all(row.id, Date.now())
+  const images = imageQueries(db).forRequest.all(row.id, Date.now())
   if (!images.length) return null
   const protocol = row.response_body as Protocol
   const data = images.map((image) => ({

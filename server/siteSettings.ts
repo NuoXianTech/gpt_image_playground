@@ -1,34 +1,35 @@
 import type { DatabaseSync } from 'node:sqlite'
+import { settingsQueries } from './db/settings.ts'
 import type { SiteSettings } from './types.ts'
 import { readCreditSettings } from './credits.ts'
 import { readGenerationCatalog } from './generation.ts'
 
 export function readGenerationLimits(db: DatabaseSync) {
   return {
-    generationConcurrency: Number(db.prepare("SELECT value FROM app_meta WHERE key = 'generation_concurrency'").get()?.value ?? 16),
-    userGenerationConcurrency: Number(db.prepare("SELECT value FROM app_meta WHERE key = 'user_generation_concurrency'").get()?.value ?? 4),
+    generationConcurrency: Number(settingsQueries(db).value.get('generation_concurrency')?.value ?? 16),
+    userGenerationConcurrency: Number(settingsQueries(db).value.get('user_generation_concurrency')?.value ?? 4),
   }
 }
 
 export function readUserGenerationLimit(db: DatabaseSync, userId: string) {
-  const row = db.prepare('SELECT value FROM app_meta WHERE key = ?').get(`user_generation_concurrency:${userId}`)
+  const row = settingsQueries(db).value.get(`user_generation_concurrency:${userId}`)
   const generationConcurrency = row ? Number(row.value) : null
   return { generationConcurrency, effectiveConcurrency: generationConcurrency ?? readGenerationLimits(db).userGenerationConcurrency }
 }
 
 export function readImageRetentionHours(db: DatabaseSync) {
-  return Number(db.prepare("SELECT value FROM app_meta WHERE key = 'image_retention_hours'").get()?.value ?? 24)
+  return Number(settingsQueries(db).value.get('image_retention_hours')?.value ?? 24)
 }
 
 export function readSiteSettings(db: DatabaseSync): SiteSettings {
-  const row = db.prepare('SELECT * FROM site_settings WHERE id = 1').get()!
+  const row = settingsQueries(db).site.get()!
   const channels = readGenerationCatalog(db)
-  const preferred = db.prepare("SELECT value FROM app_meta WHERE key = 'preferred_generation_channel'").get()?.value
+  const preferred = settingsQueries(db).value.get('preferred_generation_channel')?.value
   return {
     name: row.name as string,
     allowRegistration: Boolean(row.allow_registration),
     emailEnabled: Boolean(row.smtp_host && row.smtp_from),
-    requireEmailVerification: db.prepare("SELECT value FROM app_meta WHERE key = 'email_verification_required'").get()?.value === 'true',
+    requireEmailVerification: settingsQueries(db).value.get('email_verification_required')?.value === 'true',
     dailyCredits: readCreditSettings(db).dailyCredits,
     ...readGenerationLimits(db),
     imageRetentionHours: readImageRetentionHours(db),

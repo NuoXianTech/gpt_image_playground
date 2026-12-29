@@ -5,6 +5,10 @@ import type { ErrorRequestHandler, Request, RequestHandler } from 'express'
 import type { AccountUser, AuditEntry } from './types.ts'
 import { hashPassword, hashToken, normalizeEmail, verifyPassword } from './auth.ts'
 import { inTransaction } from './database.ts'
+import { auditQueries, writeAudit } from './db/audit.ts'
+import { authQueries, allowAttempts } from './db/auth.ts'
+import { settingsQueries } from './db/settings.ts'
+import { userQueries, listUsers } from './db/users.ts'
 import { registerAdminRoutes } from './admin.ts'
 import { readSiteSettings } from './siteSettings.ts'
 import { readAnnouncements, registerAnnouncementRoutes } from './announcements.ts'
@@ -15,7 +19,6 @@ import { registerManagedGenerationRoutes } from './managedGenerationRoutes.ts'
 
 const COOKIE_NAME = 'gip_session'
 const SESSION_AGE = 7 * 24 * 60 * 60 * 1000
-const USER_COLUMNS = 'id, email, name, role, status, created_at AS createdAt'
 
 function readSessionToken(req: Request) {
   const value = req.headers.cookie?.split(';').map((part) => part.trim()).find((part) => part.startsWith(`${COOKIE_NAME}=`))?.slice(COOKIE_NAME.length + 1)
@@ -25,11 +28,11 @@ function readSessionToken(req: Request) {
 function startSession(db: DatabaseSync, req: Request, userId: string) {
   const token = randomBytes(32).toString('base64url')
   const csrfToken = randomBytes(32).toString('base64url')
-  db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(Date.now())
+  authQueries(db).clearExpiredSessions.run(Date.now())
   const previous = readSessionToken(req)
-  if (previous) db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(hashToken(previous))
-  db.prepare('INSERT INTO sessions VALUES (?, ?, ?, ?)').run(hashToken(token), userId, csrfToken, Date.now() + SESSION_AGE)
-  db.prepare('INSERT INTO audit_logs (actor_id, action, ip, created_at) VALUES (?, ?, ?, ?)').run(userId, 'auth.login', req.ip ?? 'unknown', Date.now())
+  if (previous) authQueries(db).removeSession.run(hashToken(previous))
+  authQueries(db).addSession.run(hashToken(token), userId, csrfToken, Date.now() + SESSION_AGE)
+  writeAudit(db, userId, 'auth.login', req.ip ?? 'unknown', Date.now())
   return { token, csrfToken }
 }
 
@@ -62,11 +65,7 @@ export function createApp(opts: { db: DatabaseSync; origin: string; trustedProxi
 
   const requireAuth: RequestHandler = (req, res, next) => {
     const token = readSessionToken(req)
-    const row = token ? db.prepare(`
-      SELECT u.id, u.email, u.name, u.role, u.status, u.created_at AS createdAt, s.csrf_token AS csrfToken
-      FROM sessions s JOIN users u ON u.id = s.user_id
-      WHERE s.token_hash = ? AND s.expires_at > ? AND u.status = 'active'
-    `).get(hashToken(token), Date.now()) as (AccountUser & { csrfToken: string }) | undefined : undefined
+    const row = token ? authQueries(db).session.get(hashToken(token), Date.now()) as (AccountUser & { csrfToken: string }) | undefined : undefined
     if (!row) {
       res.status(401).json({ error: 'unauthorized' })
       return
@@ -104,7 +103,7 @@ export function createApp(opts: { db: DatabaseSync; origin: string; trustedProxi
   app.get('/api/announcements', (_req, res) => res.json(readAnnouncements(db).filter((item) => item.enabled)))
   app.get('/api/auth/session', (req, res) => {
     if (!readSessionToken(req)) {
-      res.json({ user: null, csrfToken: null, bootstrapRequired: !db.prepare("SELECT 1 FROM app_meta WHERE key = 'admin_initialized'").get() })
+      res.json({ user: null, csrfToken: null, bootstrapRequired: !settingsQueries(db).adminInitialized.get() })
       return
     }
     requireAuth(req, res, () => {
@@ -118,21 +117,12 @@ export function createApp(opts: { db: DatabaseSync; origin: string; trustedProxi
       res.status(400).json({ error: 'invalid_input' })
       return
     }
-    const now = Date.now()
     const ip = req.ip ?? 'unknown'
-    db.prepare('DELETE FROM auth_limits WHERE expires_at <= ?').run(now)
-    const keys = [{ key: hashToken(`ip:${ip}`), limit: 20 }, { key: hashToken(`email:${email}`), limit: 10 }]
-    const allowed = inTransaction(db, () => {
-      for (const item of keys) {
-        const row = db.prepare('SELECT attempts FROM auth_limits WHERE key = ?').get(item.key) as { attempts: number } | undefined
-        if (row && row.attempts >= item.limit) return false
-      }
-      for (const item of keys) db.prepare(`
-        INSERT INTO auth_limits (key, attempts, expires_at) VALUES (?, 1, ?)
-        ON CONFLICT(key) DO UPDATE SET attempts = attempts + 1
-      `).run(item.key, now + 15 * 60 * 1000)
-      return true
-    })
+    const age = 15 * 60 * 1000
+    const allowed = allowAttempts(db, [
+      { key: hashToken(`ip:${ip}`), limit: 20, age },
+      { key: hashToken(`email:${email}`), limit: 10, age },
+    ])
     if (!allowed) {
       res.set('Retry-After', '900').status(429).json({ error: 'too_many_attempts' })
       return
@@ -148,8 +138,8 @@ export function createApp(opts: { db: DatabaseSync; origin: string; trustedProxi
       res.status(400).json({ error: 'invalid_input' })
       return
     }
-    const row = db.prepare(`SELECT ${USER_COLUMNS}, password_hash AS passwordHash FROM users WHERE email = ?`).get(email) as (AccountUser & { passwordHash: string }) | undefined
-    const canCreate = !row && !db.prepare("SELECT 1 FROM app_meta WHERE key = 'admin_initialized'").get() && !db.prepare('SELECT 1 FROM users LIMIT 1').get()
+    const row = userQueries(db).loginByEmail.get(email) as (AccountUser & { passwordHash: string }) | undefined
+    const canCreate = !row && !settingsQueries(db).adminInitialized.get() && !userQueries(db).any.get()
     if (canCreate && password.length < 12) {
       res.status(400).json({ error: 'invalid_input' })
       return
@@ -157,25 +147,25 @@ export function createApp(opts: { db: DatabaseSync; origin: string; trustedProxi
     const newHash = canCreate ? await hashPassword(password) : null
     const valid = newHash ? true : await verifyPassword(password, row?.passwordHash)
     const current = inTransaction(db, () => {
-      const initialized = Boolean(db.prepare("SELECT 1 FROM app_meta WHERE key = 'admin_initialized'").get())
-      const account = row ? db.prepare(`SELECT ${USER_COLUMNS}, password_hash AS passwordHash FROM users WHERE id = ?`).get(row.id) as (AccountUser & { passwordHash: string }) | undefined : undefined
+      const initialized = Boolean(settingsQueries(db).adminInitialized.get())
+      const account = row ? userQueries(db).loginById.get(row.id) as (AccountUser & { passwordHash: string }) | undefined : undefined
       if (!valid) return null
-      if (newHash && (initialized || db.prepare('SELECT 1 FROM users LIMIT 1').get())) return null
+      if (newHash && (initialized || userQueries(db).any.get())) return null
       if (!newHash && (!account || account.status !== 'active' || account.passwordHash !== row?.passwordHash)) return null
       const user: AccountUser = account ? {
         id: account.id, email: account.email, name: account.name, role: account.role, status: account.status, createdAt: account.createdAt,
       } : { id: randomUUID(), email, name: email.split('@')[0], role: 'user', status: 'active', createdAt: Date.now() }
-      if (newHash) db.prepare('INSERT INTO users VALUES (?, ?, ?, ?, ?, ?, ?)').run(user.id, user.email, user.name, newHash, user.role, user.status, user.createdAt)
+      if (newHash) userQueries(db).create.run(user.id, user.email, user.name, newHash, user.role, user.status, user.createdAt)
       if (!initialized) {
-        db.prepare("UPDATE users SET role = 'admin' WHERE id = ?").run(user.id)
-        db.prepare("INSERT INTO app_meta VALUES ('admin_initialized', 'true')").run()
-        db.prepare('INSERT INTO audit_logs (actor_id, action, ip, created_at) VALUES (?, ?, ?, ?)').run(user.id, 'admin.create', ip, Date.now())
+        userQueries(db).promote.run(user.id)
+        settingsQueries(db).initializeAdmin.run()
+        writeAudit(db, user.id, 'admin.create', ip, Date.now())
         user.role = 'admin'
       }
       return { user, ...startSession(db, req, user.id) }
     })
     if (!current) {
-      db.prepare('INSERT INTO audit_logs (actor_id, action, ip, created_at) VALUES (?, ?, ?, ?)').run(null, 'auth.login_failed', ip, Date.now())
+      writeAudit(db, null, 'auth.login_failed', ip, Date.now())
       res.status(401).json({ error: 'invalid_credentials' })
       return
     }
@@ -189,7 +179,7 @@ export function createApp(opts: { db: DatabaseSync; origin: string; trustedProxi
       res.status(400).json({ error: 'invalid_input' })
       return
     }
-    if (!db.prepare("SELECT 1 FROM app_meta WHERE key = 'admin_initialized'").get()) {
+    if (!settingsQueries(db).adminInitialized.get()) {
       res.status(409).json({ error: 'bootstrap_required' })
       return
     }
@@ -200,13 +190,13 @@ export function createApp(opts: { db: DatabaseSync; origin: string; trustedProxi
     const hash = await hashPassword(password)
     const result = inTransaction(db, () => {
       if (!readSiteSettings(db).allowRegistration) return 'registration_disabled'
-      if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(email)) return 'email_taken'
+      if (userQueries(db).emailTaken.get(email)) return 'email_taken'
       const verify = readSiteSettings(db).requireEmailVerification
       if (verify && !consumeEmailCode(db, email, 'register', req.body.code)) return 'invalid_email_code'
       const user: AccountUser = { id: randomUUID(), email, name: email.split('@')[0], role: 'user', status: 'active', createdAt: Date.now() }
-      db.prepare('INSERT INTO users VALUES (?, ?, ?, ?, ?, ?, ?)').run(user.id, user.email, user.name, hash, user.role, user.status, user.createdAt)
+      userQueries(db).create.run(user.id, user.email, user.name, hash, user.role, user.status, user.createdAt)
       if (verify) markEmailVerified(db, user)
-      db.prepare('INSERT INTO audit_logs (actor_id, action, ip, created_at) VALUES (?, ?, ?, ?)').run(user.id, 'auth.register', req.ip ?? 'unknown', Date.now())
+      writeAudit(db, user.id, 'auth.register', req.ip ?? 'unknown', Date.now())
       return { user, ...startSession(db, req, user.id) }
     })
     if (typeof result === 'string') {
@@ -218,8 +208,8 @@ export function createApp(opts: { db: DatabaseSync; origin: string; trustedProxi
 
   app.post('/api/auth/logout', requireAuth, requireCsrf, (req, res) => {
     inTransaction(db, () => {
-      db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(res.locals.tokenHash as string)
-      db.prepare('INSERT INTO audit_logs (actor_id, action, ip, created_at) VALUES (?, ?, ?, ?)').run((res.locals.user as AccountUser).id, 'auth.logout', req.ip ?? 'unknown', Date.now())
+      authQueries(db).removeSession.run(res.locals.tokenHash as string)
+      writeAudit(db, (res.locals.user as AccountUser).id, 'auth.logout', req.ip ?? 'unknown', Date.now())
     })
     res.clearCookie(COOKIE_NAME, cookieOptions).json({ ok: true })
   })
@@ -233,8 +223,8 @@ export function createApp(opts: { db: DatabaseSync; origin: string; trustedProxi
     const user = res.locals.user as AccountUser
     const name = body.name.trim()
     inTransaction(db, () => {
-      db.prepare('UPDATE users SET name = ? WHERE id = ?').run(name, user.id)
-      db.prepare('INSERT INTO audit_logs (actor_id, action, ip, created_at, target) VALUES (?, ?, ?, ?, ?)').run(user.id, 'user.update', req.ip ?? 'unknown', Date.now(), user.email)
+      userQueries(db).rename.run(name, user.id)
+      writeAudit(db, user.id, 'user.update', req.ip ?? 'unknown', Date.now(), user.email)
     })
     res.json({ ...user, name })
   })
@@ -247,11 +237,9 @@ export function createApp(opts: { db: DatabaseSync; origin: string; trustedProxi
   registerGenerationRoutes(app, { db, requireCsrf, secretKey })
   registerCreditRoutes(app, { db, requireAuth, requireCsrf })
   app.get('/api/admin/overview', (_req, res) => {
-    const counts = db.prepare(`SELECT COUNT(*) AS users,
-      COALESCE(SUM(status = 'active'), 0) AS activeUsers,
-      COALESCE(SUM(role = 'admin'), 0) AS admins FROM users`).get()
-    const logs = db.prepare('SELECT COUNT(*) AS logs FROM audit_logs').get()!
-    res.json({ ...counts, logs: logs.logs })
+    const counts = userQueries(db).stats.get()
+    const logs = auditQueries(db).count.get()!
+    res.json({ ...counts, logs: logs.total })
   })
 
   for (const name of ['users', 'logs'] as const) {
@@ -262,23 +250,16 @@ export function createApp(opts: { db: DatabaseSync; origin: string; trustedProxi
         return
       }
       const pageSize = 20
-      const table = name === 'users' ? 'users' : 'audit_logs'
       const search = req.query.search === undefined ? '' : typeof req.query.search === 'string' ? req.query.search.trim() : null
       if (search === null || search.length > 100) {
         res.status(400).json({ error: 'invalid_input' })
         return
       }
-      const where = name === 'users' && search ? " WHERE email LIKE ? ESCAPE '\\' OR name LIKE ? ESCAPE '\\'" : ''
-      const values = where ? Array(2).fill(`%${search!.replace(/[\\%_]/g, '\\$&')}%`) as string[] : []
-      const count = db.prepare(`SELECT COUNT(*) AS total FROM ${table}${where}`).get(...values) as { total: number }
-      const items = name === 'users'
-        ? db.prepare(`SELECT ${USER_COLUMNS}, COALESCE((SELECT balance FROM credit_balances WHERE user_id = users.id), 0) AS balance,
-          CAST((SELECT value FROM app_meta WHERE key = 'user_generation_concurrency:' || users.id) AS INTEGER) AS generationConcurrency
-          FROM users${where} ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`).all(...values, pageSize, (page - 1) * pageSize)
-        : db.prepare(`SELECT a.id, u.email AS actorEmail, a.action, a.ip, a.created_at AS createdAt, a.target
-          FROM audit_logs a LEFT JOIN users u ON u.id = a.actor_id
-          ORDER BY a.id DESC LIMIT ? OFFSET ?`).all(pageSize, (page - 1) * pageSize) as AuditEntry[]
-      res.json({ items, total: count.total, page, pageSize })
+      const offset = (page - 1) * pageSize
+      const result = name === 'users'
+        ? listUsers(db, search, pageSize, offset)
+        : { total: auditQueries(db).count.get()!.total, items: auditQueries(db).page.all(pageSize, offset) as AuditEntry[] }
+      res.json({ ...result, page, pageSize })
     })
   }
 
